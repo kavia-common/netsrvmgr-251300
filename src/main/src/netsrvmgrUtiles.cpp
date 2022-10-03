@@ -142,7 +142,7 @@ bool netSrvMgrUtiles::getMacAddress_IfName(const char *ifName_in, char macAddres
         close(sd);
     }
     else {
-        LOG_ERR("Failed to create socket() with \'%s\' return as \'%d\'.", sd, strerror (errno) );
+        LOG_ERR("Failed to create socket() with \'%d\' return as \'%s\'.", sd, strerror (errno) );
     }
 
     return ret;
@@ -550,7 +550,7 @@ bool netSrvMgrUtiles::getSTBip(char *stbip,bool *isIpv6)
     return ret;
 }
 
-bool netSrvMgrUtiles::getSTBip_family(char *stbip,char *family)
+bool netSrvMgrUtiles::getSTBip_family(char *stbip,const char *family)
 {
    LOG_ENTRY_EXIT;
    bool ret=false;
@@ -581,7 +581,7 @@ bool netSrvMgrUtiles::getSTBip_family(char *stbip,char *family)
    {
       if(!netSrvMgrUtiles::currentActiveInterface(interface))
       {
-         LOG_ERR("[%s:%d] No routable  interface found.");
+         LOG_ERR("No routable  interface found.");
 	 return ret;
       }
    }
@@ -795,7 +795,7 @@ bool netSrvMgrUtiles::getNetMask_IfName(const char *ifName_in,const unsigned int
      }
      else
      {
-         LOG_ERR("Failed to create socket() with \'%s\' return as \'%d\'.", sock, strerror (errno) );
+         LOG_ERR("Failed to create socket() with \'%d\' return as \'%s\'.", sock, strerror (errno) );
      }
     return ret;
 }

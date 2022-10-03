@@ -180,7 +180,7 @@ bool getDNSip(const unsigned int family, char *primaryDNS, char *secondaryDNS);
  *
  * @return  Returns true if successfully gets the IP details, Otherwise returns false.
  */
-bool getSTBip_family(char *stbip,char *family);
+bool getSTBip_family(char *stbip,const char *family);
 
 /**
  * @brief This function gets the active interface device type(Ethernet/MOCA/WIFI).

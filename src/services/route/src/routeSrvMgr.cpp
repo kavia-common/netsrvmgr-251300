@@ -141,7 +141,7 @@ static void _evtHandler(const char *owner, IARM_EventId_t eventId, void *data, s
             if(0 == pthread_cond_signal(&condRoute))
             {
                 messageLength = eventData->data.xupnpData.deviceInfoLength;
-               LOG_INFO("[%s] Signal to fetch the data from upnp  %d", MODULE_NAME, eventData->data.xupnpData.deviceInfoLength );
+               LOG_INFO("[%s] Signal to fetch the data from upnp  %ld", MODULE_NAME, eventData->data.xupnpData.deviceInfoLength );
             }
             pthread_mutex_unlock(&mutexRoute);
             break;
@@ -244,7 +244,6 @@ gboolean RouteNetworkMgr::storeRouteDetails(unsigned int messageLength)
 
 void* getGatewayRouteDataThrd(void* arg)
 {
-    int ret = 0;
     int msgLength;
     LOG_TRACE("[%s] Enter", MODULE_NAME);
     while (true ) {
@@ -294,9 +293,9 @@ void* getGatewayRouteDataThrd(void* arg)
             {
                list<std::string> ifcList;
                char* interface;
-               if ((interface = getenv("WIFI_INTERFACE")) != NULL && *interface != NULL)
+               if ((interface = getenv("WIFI_INTERFACE")) != NULL)
                   ifcList.push_back(interface);
-               if ((interface = getenv("MOCA_INTERFACE")) != NULL && *interface != NULL)
+               if ((interface = getenv("MOCA_INTERFACE")) != NULL)
                   ifcList.push_back(interface);
                gwSelected = false;
                for (auto const& i : ifcList)
@@ -723,9 +722,9 @@ gboolean RouteNetworkMgr::setRoute() {
             {
                list<std::string> ifcList;
                char* interface;
-               if ((interface = getenv("WIFI_INTERFACE")) != NULL && *interface != NULL)
+               if ((interface = getenv("WIFI_INTERFACE")) != NULL)
                   ifcList.push_back(interface);
-               if ((interface = getenv("MOCA_INTERFACE")) != NULL && *interface != NULL)
+               if ((interface = getenv("MOCA_INTERFACE")) != NULL)
                   ifcList.push_back(interface);
                gwSelected = true;
 
@@ -1069,7 +1068,6 @@ gboolean RouteNetworkMgr::checkExistingRouteValid()
 gboolean RouteNetworkMgr::printExistingRouteValid()
 {
     guint gwRouteLength=0;
-    GwyDeviceData *gwdata = NULL;
     routeInfo *routeInfoData=NULL;
     LOG_TRACE("[%s] Enter", MODULE_NAME);
     gwRouteLength = g_list_length(gwRouteInfo);
@@ -1080,7 +1078,7 @@ gboolean RouteNetworkMgr::printExistingRouteValid()
         {
             routeInfoData = (routeInfo*)element->data;
             element = g_list_next(element);
-            LOG_TRACE("[%s:%s] ipstring %s isipv4 %d gwRouteLength %d", MODULE_NAME,routeInfoData->ipStr->str,routeInfoData->isIPv4,gwRouteLength);
+            LOG_TRACE("[%s] ipstring %s isipv4 %d gwRouteLength %d", MODULE_NAME,routeInfoData->ipStr->str,routeInfoData->isIPv4,gwRouteLength);
         }
     }
     else

@@ -139,8 +139,8 @@ static void logs_Period2_Params();
 #define SECURITY_MODE_WPA_PSK           "WPA-PSK"
 #define SECURITY_MODE_SAE               "SAE"
 #define WIFI_HAL_VERSION                "1.0.0"
-#define LFAT_VERSION                    "lfat_version"
-#define LFAT_TTL                        "lfat_ttl"
+//#define LFAT_VERSION                    "lfat_version"
+//#define LFAT_TTL                        "lfat_ttl"
 #define LFAT_CONF_FILE                  "/mnt/ramdisk/env/.lnf_conf"
 #define DATA_LEN                        4096
 #define SCRIPT_FILE_TO_GET_DEVICE_ID    "/lib/rdk/getDeviceId.sh"
@@ -517,7 +517,6 @@ void get_CurrentSsidInfo(WiFiConnectionStatus *curSSIDConnInfo)
 
 WiFiStatusCode_t get_WifiRadioStatus()
 {
-    bool ret = false;
     WiFiStatusCode_t status = WIFI_UNINSTALLED;
     LOG_TRACE("[%s] Enter", MODULE_NAME);
     status = get_WiFiStatusCode();
@@ -780,8 +779,7 @@ bool connect_WpsPush()
 
         if(RETURN_OK == wpsStatus)
         {
-            LOG_INFO("[%s] Received WPS KeyCode \"%d\";  Successfully called \"wifi_setCliWpsButtonPush(%d)\"; WPS Push button Success. ",\
-                     MODULE_NAME, ssidIndex, wpsStatus);
+            LOG_INFO("[%s] Successfully called \"wifi_setCliWpsButtonPush(%d)\"; WPS Push button Success with status code (%d) ", MODULE_NAME, ssidIndex, wpsStatus);
             ret = true;
 
             /*Generate Event for Connect State
@@ -791,8 +789,7 @@ bool connect_WpsPush()
         }
         else
         {
-            LOG_ERR("[%s] Received WPS KeyCode \"%d\";  Failed in \"wifi_setCliWpsButtonPush(%d)\", WPS Push button press failed with status code (%d) ",
-                     MODULE_NAME, ssidIndex, wpsStatus);
+            LOG_ERR("[%s] Failed in \"wifi_setCliWpsButtonPush(%d)\", WPS Push button press failed with status code (%d) ", MODULE_NAME, ssidIndex, wpsStatus);
 
             eventData.data.wifiStateChange.state = WIFI_FAILED;
             WiFi_IARM_Bus_BroadcastEvent(IARM_BUS_NM_SRV_MGR_NAME,  (IARM_EventId_t) eventId, (void *)&eventData, sizeof(eventData));
@@ -874,7 +871,7 @@ static bool get_WpsPIN(char *wps_pin)
     }
     else
     {
-        LOG_ERR("[%s] getting serialized pin from mfr failed.");
+        LOG_ERR("getting serialized pin from mfr failed.");
     }
     g_string_free(mfrSerialPin, TRUE);
 #endif
@@ -897,7 +894,7 @@ bool connect_WpsPin(char *wps_pin)
     if (!wps_pin)
         return false;
 
-    LOG_DBG("[%s] wps_pin = %s", wps_pin);
+    LOG_DBG("wps_pin = %s", wps_pin);
 
     if (0 == strcmp(wps_pin, "xxxxxxxx") && false == get_WpsPIN(wps_pin))
         return false;
@@ -936,7 +933,7 @@ bool connect_WpsPin(char *wps_pin)
 #if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
 void _evtHandler(const char *owner, IARM_EventId_t eventId, void *data, size_t len)
 {
-   LOG_TRACE("[%s] Enter..");
+   LOG_TRACE("[%s] Enter..", MODULE_NAME);
     if (strcmp(owner, IARM_BUS_SYSMGR_NAME) == 0)
     {
         switch(eventId)
@@ -949,7 +946,7 @@ void _evtHandler(const char *owner, IARM_EventId_t eventId, void *data, size_t l
                 if(0 == pthread_cond_signal(&condAPDetails))
                 {
                     apDetailsBuffLength = eventData->data.xupnpData.deviceInfoLength;
-                    LOG_INFO("[%s] Signal to fetch the data from upnp  %d", MODULE_NAME, eventData->data.xupnpData.deviceInfoLength );
+                    LOG_INFO("[%s] Signal to fetch the data from upnp  %ld", MODULE_NAME, eventData->data.xupnpData.deviceInfoLength );
                 }
                 pthread_mutex_unlock(&mutexAPDetails);
                 break;
@@ -1168,7 +1165,6 @@ void collectAPDetails(void)
 void wifi_status_action (wifiStatusCode_t connCode, char *ap_SSID, unsigned short action)
 {
     const char *connStr = (action == ACTION_ON_CONNECT)?"Connect": "Disconnect";
-    char command[128]= {'\0'};
     static unsigned int switchLnf2Priv=0;
     static unsigned int switchPriv2Lnf=0;
     bool retVal = false;
@@ -1898,7 +1894,7 @@ bool lastConnectedSSID(WiFiConnectionStatus *ConnParams)
             LOG_TRACE("[%s] SECURITY_MODE_WPA_EAP", MODULE_NAME);
             ConnParams->ssidSession.security_mode=NET_WIFI_SECURITY_WPA2_ENTERPRISE_AES;
         }
-        else if (ConnParams->ssidSession.security_WEPKey[0]!=NULL)
+        else if (ConnParams->ssidSession.security_WEPKey != NULL)
         {
            LOG_TRACE("[%s] security_WEPKey is %s", MODULE_NAME, ConnParams->ssidSession.security_WEPKey );
            if ( strlen(ConnParams->ssidSession.security_WEPKey) == 26 || strlen(ConnParams->ssidSession.security_WEPKey) == 13 ){
@@ -2039,7 +2035,6 @@ void monitor_WiFiStatus()
 bool clearSSID_On_Disconnect_AP()
 {
     bool ret = true;
-    int status = 0;
     int radioIndex = 1;
     char *ap_ssid = savedWiFiConnList.ssidSession.ssid;
     if(RETURN_OK != wifi_disconnectEndpoint(1, ap_ssid))
@@ -2534,7 +2529,7 @@ int laf_wifi_connect(laf_wifi_ssid_t* const wificred)
     int retry = 0;
     bool retVal=false;
     int ssidIndex=1;
-    bool notify = false;
+ //   bool notify = false;
 
     LOG_TRACE("[%s] Enter", MODULE_NAME);
     if (laf_is_lnfssid(wificred->ssid) && (true == isLAFCurrConnectedssid) && (WIFI_CONNECTED == get_WifiRadioStatus()))
@@ -2609,7 +2604,7 @@ int laf_wifi_connect(laf_wifi_ssid_t* const wificred)
     if(! laf_is_lnfssid(wificred->ssid))
     {
         setLNFState(CONNECTED_PRIVATE);
-        notify = true;
+//       notify = true;
 //        sleep(10); //waiting for default route before bouncing the xre connection
 //        LOG_INFO( "[%s] Connecting private ssid. Bouncing xre connection.", MODULE_NAME);
 //#ifdef ENABLE_IARM
@@ -2864,7 +2859,6 @@ void *lafConnPrivThread(void* arg)
 }
 void *lafConnThread(void* arg)
 {
-    int ret = 0;
     bool lnfReturnStatus=false;
     LOG_TRACE("[%s] Enter", MODULE_NAME);
     setLNFState(LNF_IN_PROGRESS);
@@ -3174,7 +3168,7 @@ void lnfConnectPrivCredentials()
 #endif // ENABLE_LOST_FOUND
 
 #ifdef ENABLE_IARM
-bool setHostifParam (char *name, HostIf_ParamType_t type, void *value)
+bool setHostifParam (const char *name, HostIf_ParamType_t type, void *value)
 {
     IARM_Result_t ret = IARM_RESULT_IPCCORE_FAIL;
     bool retValue=false;
@@ -3336,7 +3330,7 @@ bool storeMfrWifiCredentials(void)
     }
     else
     {
-        LOG_ERR("[%s] IARM error in storing wifi credentials mfr error code ",MODULE_NAME ,param.returnVal);
+        LOG_ERR("[%s] IARM error in storing wifi credentials mfr error code %d", MODULE_NAME, param.returnVal);
     }
 #endif // ENABLE_IARM
 #endif // USE_RDK_WIFI_HAL
@@ -3401,7 +3395,7 @@ void getEndPointInfo(WiFi_EndPoint_Diag_Params *endPointInfo)
             MODULE_NAME, endPointInfo->enable, endPointInfo->status, endPointInfo->SSIDReference);
 
     LOG_DBG("[%s] \n Profile : \"EndPoint.1.Stats.\": \n \
-            [SignalStrength : \"%d\"| Retransmissions : \"%d\" | LastDataUplinkRate : \"%d\" | LastDataDownlinkRate : \" %d\" ]",
+            [SignalStrength : \"%d\"| Retransmissions : \"%ld\" | LastDataUplinkRate : \"%ld\" | LastDataDownlinkRate : \" %ld\" ]",
             MODULE_NAME,endPointInfo->stats.signalStrength, endPointInfo->stats.retransmissions,
             endPointInfo->stats.lastDataDownlinkRate, endPointInfo->stats.lastDataUplinkRate);
 #endif // USE_RDK_WIFI_HAL
@@ -3721,7 +3715,7 @@ int laf_get_lfat(laf_lfat_t *lfat)
     http_err_code = getLfatUrl.gethttpcode();
 
     if((http_err_code != 200) || (strlen(retStr ) <= 1)) {
-        LOG_ERR("get lfat from auth service failed with error code %d", http_err_code);
+        LOG_ERR("get lfat from auth service failed with error code %ld", http_err_code);
         if(http_err_code == 0)
             http_err_code = 404;
         return http_err_code;
@@ -3833,7 +3827,7 @@ int laf_set_lfat(laf_lfat_t* const lfat)
     http_err_code = setLfatUrl.gethttpcode();
 
     if(http_err_code != 200) {
-        LOG_ERR("set lfat to auth service failed with error code %d message", http_err_code);
+        LOG_ERR("set lfat to auth service failed with error code %ld message", http_err_code);
         cJSON_Delete(req_payload);
         if(data)
             free(data);

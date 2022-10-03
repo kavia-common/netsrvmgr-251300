@@ -135,6 +135,6 @@ AM_CXXFLAGS += -DUSE_TELEMETRY_2_0
 endif
 
 if DEBUG
-AM_CFLAGS += -g
-AM_CXXFLAGS += -g
+AM_CFLAGS += -g -Wall -Wextra
+AM_CXXFLAGS += -g -Wall -Wextra
 endif

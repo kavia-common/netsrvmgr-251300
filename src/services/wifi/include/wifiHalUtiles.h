@@ -475,7 +475,7 @@ void get_CurrentSsidInfo(WiFiConnectionStatus *currSsidConnInfo);
  *
  * @return  Returns true if successfully sent the iarm message, Otherwise false.
  */
-bool setHostifParam (char *name, HostIf_ParamType_t type, void *value);
+bool setHostifParam (const char *name, HostIf_ParamType_t type, void *value);
 #endif
 
 /**

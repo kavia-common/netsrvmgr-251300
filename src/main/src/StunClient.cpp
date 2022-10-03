@@ -363,8 +363,8 @@ bool client::bind(
         auto time_in_cache = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::steady_clock::now() - m_last_cache_time);
 
-        LOG_DBG("stun::client::bind cache time=%ld", time_in_cache.count());
-        verbose("client::bind cache time=%ld\n", time_in_cache.count());
+        LOG_DBG("stun::client::bind cache time=%lld", time_in_cache.count());
+        verbose("client::bind cache time=%lld\n", time_in_cache.count());
 
         if(time_in_cache.count() < m_cache_timeout)
         {
@@ -388,7 +388,6 @@ bool client::bind(
         int interval_wait_time = STUN_DEFAULT_WAIT_INTERVAL;
         int num_attempts = STUN_DEFAULT_MAX_ATTEMPTS;
         int total_time = 0;
-        bool ret = false;
         int sleep_time = 1;
 
         std::chrono::milliseconds wait_time(interval_wait_time);
@@ -699,7 +698,7 @@ std::unique_ptr<message> client::send_binding_request(std::chrono::milliseconds 
 std::unique_ptr<message> client::send_binding_request(sockaddr_storage const & addr, 
   std::chrono::milliseconds wait_time)
 {
-  this->verbose("sending binding request with wait time:%ld ms\n", wait_time.count());
+  this->verbose("sending binding request with wait time:%lld ms\n", wait_time.count());
   this->create_udp_socket(addr.ss_family);
   std::unique_ptr<message> binding_request(message_factory::create_binding_request());
   std::unique_ptr<message> binding_response(this->send_message(addr, *binding_request, wait_time));

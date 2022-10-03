@@ -79,7 +79,7 @@ enum option {
     Test_Max_Api,
 };
 
-struct { option number; char* name; } options[] =
+struct { option number; const char* name; } options[] =
 {
         { Test_getAvailableSSIDs, "getAvailableSSIDs" },
         { Test_getCurrentState, "getCurrentState" },
@@ -111,7 +111,7 @@ struct { option number; char* name; } options[] =
         { Exit, "Exit" }
 };
 
-static bool user_answers_yes_to(char* question)
+static bool user_answers_yes_to(const char* question)
 {
     char answer;
     std::cout << "\n" << question << " (y/n) ";
@@ -564,7 +564,7 @@ static void WIFI_MGR_API_getEndPointProps()
            param.data.endPointInfo.enable, param.data.endPointInfo.status, param.data.endPointInfo.SSIDReference);
 
     printf(" \n Profile : \"EndPoint.1.Stats.\": \n \
-		[SignalStrength : \"%d\"| Retransmissions : \"%d\" | LastDataUplinkRate : \"%d\" | LastDataDownlinkRate : \" %d\" ] \n",
+		[SignalStrength : \"%d\"| Retransmissions : \"%ld\" | LastDataUplinkRate : \"%ld\" | LastDataDownlinkRate : \" %ld\" ] \n",
            param.data.endPointInfo.stats.signalStrength, param.data.endPointInfo.stats.retransmissions,
            param.data.endPointInfo.stats.lastDataDownlinkRate, param.data.endPointInfo.stats.lastDataUplinkRate);
 

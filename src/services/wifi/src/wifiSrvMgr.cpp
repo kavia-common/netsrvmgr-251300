@@ -146,7 +146,7 @@ int WiFiNetworkMgr::create_wpa_supplicant_conf_from_netapp_db (const char* wpa_s
     {
         char zSql[256];
         sprintf (zSql, "SELECT value FROM EAV where entity = 'NETAPP_DB_IFACE_WIRELESS' and attribute = 'NETAPP_DB_A_CURRENT_APINFO'");
-        LOG_INFO("%s: NetApp DB query = [%s]", zSql);
+        LOG_INFO("NetApp DB query = [%s]", zSql);
 
         sqlite3_stmt *res = NULL;
         char *value = NULL;
@@ -236,8 +236,7 @@ int WiFiNetworkMgr::create_wpa_supplicant_conf_from_netapp_db (const char* wpa_s
 
             ret = 0;
 
-            LOG_INFO("%s: Successfully created wpa_supplicant_conf_file [%s].",
-                    wpa_supplicant_conf_file);
+            LOG_INFO("Successfully created wpa_supplicant_conf_file [%s].", wpa_supplicant_conf_file);
             LOG_INFO("TELEMETRY_WIFI_CREATED_CONF_FROM_DB");
         }
 
@@ -526,7 +525,7 @@ IARM_Result_t WiFiNetworkMgr::getAvailableSSIDsWithName(void *arg)
 #ifdef USE_RDK_WIFI_HAL
     if(param != NULL && param->SSID != NULL)
          strncpy(SSID,param->SSID,63);
-    if(param != NULL && param->frequency != NULL)
+    if(param != NULL)
          frequency = param->frequency;
     status = scan_SpecificSSID_WifiAP(jbuff,(const char*)SSID,frequency);
     jBuffLen = strlen(jbuff);
@@ -637,7 +636,7 @@ IARM_Result_t WiFiNetworkMgr::getAvailableSSIDsAsync(void *arg)
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     rc = pthread_create(&getAvailableSSIDsPThread, &attr, getAvailableSSIDsThread, NULL);
     if (rc) {
-        LOG_ERR("[%s] Thread creation failed with rc = %d\n", rc);
+        LOG_ERR("Thread creation failed with rc = %d", rc);
     }
     LOG_TRACE("[%s] Exit", MODULE_NAME);
     return IARM_RESULT_SUCCESS;
@@ -1235,7 +1234,9 @@ IARM_Result_t WiFiNetworkMgr::getPairedSSIDInfo(void *arg)
 IARM_Result_t WiFiNetworkMgr::isPaired(void *arg)
 {
     IARM_Result_t ret = IARM_RESULT_SUCCESS;
+#ifdef USE_RDK_WIFI_HAL
     bool retVal=false;
+#endif
     WiFiConnectionStatus tmpSavedWiFiConnList;
     memset(&tmpSavedWiFiConnList, '\0', sizeof(tmpSavedWiFiConnList));
 //    WiFiConnectionStatus currSsidInfo;
@@ -1467,7 +1468,7 @@ IARM_Result_t WiFiNetworkMgr::getRadioProps(void *arg)
     }
     memset(output_bool,0,BUFF_MIN);
     if (wifi_getRadioIEEE80211hSupported( radioIndex,  output_bool) == RETURN_OK) {
-        LOG_DBG("[%s] IEEE80211h Supp   is %lu ", MODULE_NAME, output_bool);
+        LOG_DBG("[%s] IEEE80211h Supp   is %s ", MODULE_NAME, output_bool);
         //param->data.radio.params.IEEE80211hSupported=*output_bool;
     }
     else
@@ -1564,7 +1565,7 @@ IARM_Result_t WiFiNetworkMgr::getRadioProps(void *arg)
     }
     output_INT = 0;
     if (wifi_getRadioTransmitPower( radioIndex, &output_INT) == RETURN_OK) {
-        LOG_DBG("[%s] Radio TransmitPower %lu .", MODULE_NAME, output_INT);
+        LOG_DBG("[%s] Radio TransmitPower %d .", MODULE_NAME, output_INT);
         param->data.radio.params.transmitPower = output_INT;
     }
     else
@@ -1599,9 +1600,8 @@ IARM_Result_t WiFiNetworkMgr::setRadioProps(void *arg)
 IARM_Result_t WiFiNetworkMgr::getRadioStatsProps(void *arg)
 {
     IARM_Result_t ret = IARM_RESULT_SUCCESS;
-    IARM_BUS_WiFi_DiagsPropParam_t *param = (IARM_BUS_WiFi_DiagsPropParam_t *)arg;
 #ifdef USE_RDK_WIFI_HAL
-    WiFi_Radio_Stats_Diag_Params params;
+    IARM_BUS_WiFi_DiagsPropParam_t *param = (IARM_BUS_WiFi_DiagsPropParam_t *)arg;
     param->status = getRadioStats(&param->data.radio_stats.params);
 #endif
     return ret;

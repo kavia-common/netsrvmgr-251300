@@ -1180,7 +1180,7 @@ bool setDefaultInterface (const char* interface, bool persist)
         const char* RFC_PNI_ENABLE = "Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.PreferredNetworkInterface.Enable";
         if (isFeatureEnabled(RFC_PNI_ENABLE) == false)
         {
-            LOG_ERR("[%s] failed. RFC %s is not set.", RFC_PNI_ENABLE);
+            LOG_ERR("failed. RFC %s is not set.", RFC_PNI_ENABLE);
             return false;
         }
         bool enabled;

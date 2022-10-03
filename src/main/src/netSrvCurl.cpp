@@ -71,7 +71,7 @@ CurlObject::CurlObject(std::string url,char *data)
     }
     curl_easy_getinfo(curl_handle, CURLINFO_RESPONSE_CODE, &http_code);
     if(http_code != 200)
-        LOG_ERR("curl failed with http error %d",http_code);
+        LOG_ERR("curl failed with http error %ld",http_code);
     //Set member variable so that we can access the http code
     m_httpcode = http_code;
     curl_easy_cleanup(curl_handle);
