@@ -37,6 +37,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <pthread.h>
 #if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
 #include "connectivity.h"
 #endif
@@ -275,14 +276,164 @@ static void eventDefaultInterfaceChanged(const std::string& oldInterface, const 
 
 #ifdef ENABLE_NLMONITOR
 
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+
+class DefaultGatewayMACLogger
+{
+public:
+    static DefaultGatewayMACLogger& getInstance()
+    {
+        static DefaultGatewayMACLogger instance;
+        return instance;
+    }
+
+    DefaultGatewayMACLogger(const DefaultGatewayMACLogger&) = delete;
+    void operator=(const DefaultGatewayMACLogger&) = delete;
+
+    void signal()
+    {
+        LOG_ENTRY_EXIT;
+        pthread_mutex_lock(&mutex);
+        signaled = true;
+        pthread_cond_signal(&cond);
+        pthread_mutex_unlock(&mutex);
+    }
+
+private:
+    static void* default_gateway_mac_logger(void* arg)
+    {
+        LOG_ENTRY_EXIT;
+        ((DefaultGatewayMACLogger*) arg)->default_gateway_mac_logger();
+        return NULL;
+    }
+
+    void default_gateway_mac_logger()
+    {
+        LOG_ENTRY_EXIT;
+        struct timespec timeout;
+        bool timedout = true;
+        std::string default_gateway_mac, last_logged_default_gateway_mac;
+
+        while (true)
+        {
+            if (timedout)
+            {
+                clock_gettime(CLOCK_MONOTONIC, &timeout);
+                timeout.tv_sec += DEFAULT_GATEWAY_MAC_LOGGING_INTERVAL_SECONDS;
+            }
+            pthread_mutex_lock(&mutex);
+            timedout = false;
+            while (!signaled && !timedout)
+                if (ETIMEDOUT == pthread_cond_timedwait (&cond, &mutex, &timeout))
+                    timedout = true;
+            LOG_INFO("Triggered by %s", timedout ? "timeout" : "signal");
+            signaled = false;
+            pthread_mutex_unlock(&mutex);
+
+            if (get_default_gateway_mac(default_gateway_mac) && (default_gateway_mac != last_logged_default_gateway_mac || timedout))
+            {
+                LOG_INFO("Default gateway MAC = %s", default_gateway_mac.c_str());
+#ifdef USE_TELEMETRY_2_0
+                telemetry_event_s("gw_mac_split", (char*) default_gateway_mac.c_str());
+#endif // #ifdef USE_TELEMETRY_2_0
+                last_logged_default_gateway_mac = default_gateway_mac;
+                timedout = true;
+            }
+        }
+    }
+
+    bool get_default_gateway_mac(std::string& default_gateway_mac)
+    {
+        LOG_ENTRY_EXIT;
+
+        std::string default_interface, default_gateway_ip;
+        bool is_ipv6;
+        if (NetLinkIfc::get_instance()->getDefaultRoute(true, default_interface, default_gateway_ip))
+        {
+            LOG_DBG("ipv6 default route exists");
+            is_ipv6 = true;
+        }
+        else if (NetLinkIfc::get_instance()->getDefaultRoute(false, default_interface, default_gateway_ip))
+        {
+            LOG_DBG("ipv4 default route exists");
+            is_ipv6 = false;
+        }
+        else
+        {
+            LOG_ERR("no default route exists");
+            return false;
+        }
+
+        iface_info default_interface_info;
+        if (NetLinkIfc::get_instance()->getInterface(default_interface, default_interface_info) == false)
+        {
+            LOG_ERR("interface %s does not exist", default_interface.c_str());
+            return false;
+        }
+        if (default_interface_info.m_if_flags & IFF_RUNNING == 0)
+        {
+            LOG_ERR("interface %s is disconnected", default_interface.c_str());
+            return false;
+        }
+
+        NetLinkIfc::get_instance()->get_neigh_mac_addr(default_interface, default_gateway_ip, is_ipv6, default_gateway_mac);
+        if (default_gateway_mac.empty())
+        {
+            LOG_ERR("default_gateway_mac is empty");
+            return false;
+        }
+        return true;
+    }
+
+    DefaultGatewayMACLogger() : signaled(false)
+    {
+        LOG_ENTRY_EXIT;
+        int rc;
+
+        pthread_mutex_init(&mutex, NULL);
+
+        pthread_condattr_t condattr;
+        pthread_condattr_init(&condattr);
+        if (0 != (rc = pthread_condattr_setclock(&condattr, CLOCK_MONOTONIC)))
+            LOG_ERR("pthread_condattr_setclock returned %d", rc);
+        if (0 != (rc = pthread_cond_init(&cond, &condattr)))
+            LOG_ERR("pthread_cond_init returned %d", rc);
+
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_t default_gateway_mac_logger_thread;
+        if (0 != (rc = pthread_create(&default_gateway_mac_logger_thread, &attr, &default_gateway_mac_logger, this)))
+            LOG_ERR("pthread_create returned %d", rc);
+    }
+
+    ~DefaultGatewayMACLogger()
+    {
+        LOG_ENTRY_EXIT;
+        pthread_cond_destroy(&cond);
+        pthread_mutex_destroy(&mutex);
+    }
+
+    static const int DEFAULT_GATEWAY_MAC_LOGGING_INTERVAL_SECONDS = 600;
+    bool signaled;
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+};
+
+#endif // ifndef ENABLE_XCAM_SUPPORT and XHB1 and XHC3
+
 static void detectDefaultInterfaceChange()
 {
+    LOG_ENTRY_EXIT;
     static std::string default_interface ("");
     std::string old_default_interface = default_interface;
     std::string gateway;
     getDefaultInterface (default_interface, gateway);
     if (old_default_interface != default_interface)
         eventDefaultInterfaceChanged (old_default_interface, default_interface);
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+    DefaultGatewayMACLogger::getInstance().signal();
+#endif
 }
 
 static void linkCallback(std::string args)
