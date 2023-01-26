@@ -871,7 +871,7 @@ static bool get_WpsPIN(char *wps_pin)
     }
     else
     {
-        LOG_ERR("getting serialized pin from mfr failed.");
+        LOG_ERR("[%s] getting serialized pin from mfr failed.", MODULE_NAME);
     }
     g_string_free(mfrSerialPin, TRUE);
 #endif
@@ -894,7 +894,7 @@ bool connect_WpsPin(char *wps_pin)
     if (!wps_pin)
         return false;
 
-    LOG_DBG("wps_pin = %s", wps_pin);
+    LOG_DBG("[%s] wps_pin = %s", MODULE_NAME, wps_pin);
 
     if (0 == strcmp(wps_pin, "xxxxxxxx") && false == get_WpsPIN(wps_pin))
         return false;
