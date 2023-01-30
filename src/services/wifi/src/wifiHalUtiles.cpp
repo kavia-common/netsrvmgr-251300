@@ -2054,6 +2054,18 @@ bool clearSSID_On_Disconnect_AP()
         }
 #endif // ENABLE_XCAM_SUPPORT
 
+#ifndef ENABLE_XCAM_SUPPORT
+#if !defined(XHB1) && !defined(XHC3)
+
+        LOG_INFO("Releasing wifi interface IP ");
+#ifdef YOCTO_BUILD
+        v_secure_system("/bin/sh /lib/rdk/wifi_addr_reset.sh");
+#else
+        system("/bin/sh /lib/rdk/wifi_addr_reset.sh");
+#endif // YOCTO_BUILD
+
+#endif //!defined(XHB1) && !defined(XHC3)
+#endif // ENABLE_XCAM_SUPPORT
 
 #ifdef ENABLE_LOST_FOUND
         if ( false == isLAFCurrConnectedssid )
