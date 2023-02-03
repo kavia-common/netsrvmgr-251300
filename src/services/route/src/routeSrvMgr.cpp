@@ -32,6 +32,9 @@
 #include "netsrvmgrUtiles.h"
 #include <fstream>
 #ifdef ENABLE_NLMONITOR
+#if __GNUC__ >= 8
+#include <filesystem>
+#endif //__GNUC__ >= 8
 #include "netlinkifc.h"
 #endif //ENABLE_NLMONITOR
 
@@ -285,10 +288,14 @@ void* getGatewayRouteDataThrd(void* arg)
             }
 #ifdef ENABLE_NLMONITOR
             //Clear out /tmp/resolv.dnsmasq.upnp
-            std::ofstream ofs;
-            ofs.open("/tmp/resolv.dnsmasq.upnp", std::ofstream::out | std::ofstream::trunc);
-            ofs.close();
-
+#if __GNUC__ >= 8
+            if ( std::filesystem::exists("/tmp/resolv.dnsmasq.upnp") &&  std::filesystem::file_size("/tmp/resolv.dnsmasq.upnp") > 0 ) {
+                    std::ofstream ofs;
+                    LOG_INFO("Clearing the /tmp/resolv.dnsmasq.upnp file");
+                    ofs.open("/tmp/resolv.dnsmasq.upnp", std::ofstream::out | std::ofstream::trunc);
+                    ofs.close();
+            }
+#endif //__GNUC__ >= 8
             if (gwSelected)
             {
                list<std::string> ifcList;
