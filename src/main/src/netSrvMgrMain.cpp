@@ -153,12 +153,22 @@ void NetworkMgr_SignalHandler (int sigNum)
 #ifdef USE_RDK_WIFI_HAL
     /* Telemetry Parameter list*/
     if (wifiParams_Tele_Period1.paramlist != NULL)    {
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+        //g_steal_pointer() is to ensure that the list head pointer is not left dangling
+        g_list_free_full((GList *)g_steal_pointer(&wifiParams_Tele_Period1.paramlist),(GDestroyNotify)&teleParamList_free);
+#else
         g_list_free_full(wifiParams_Tele_Period1.paramlist, (GDestroyNotify)&teleParamList_free);
+#endif
     }
 
     if (wifiParams_Tele_Period2.paramlist != NULL)
     {
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+        //g_steal_pointer() is to ensure that the list head pointer is not left dangling
+        g_list_free_full((GList *)g_steal_pointer(&wifiParams_Tele_Period2.paramlist),(GDestroyNotify)&teleParamList_free);
+#else
         g_list_free_full(wifiParams_Tele_Period2.paramlist, (GDestroyNotify)&teleParamList_free);
+#endif
     }
 #endif // USE_RDK_WIFI_HAL
     kill(getpid(), sigNum );
