@@ -135,8 +135,8 @@ static void logs_Period2_Params();
 #endif //ENABLE_NLMONITOR
 
 #define RDK_ASSERT_NOT_NULL(P)          if ((P) == NULL) return EINVAL
-#define SECURITY_MODE_WPA_EAP           "WPA-EAP"
-#define SECURITY_MODE_WPA_PSK           "WPA-PSK"
+#define SECURITY_MODE_WPA_EAP           "EAP"
+#define SECURITY_MODE_WPA_PSK           "PSK"
 #define SECURITY_MODE_SAE               "SAE"
 #define WIFI_HAL_VERSION                "1.0.0"
 //#define LFAT_VERSION                    "lfat_version"
@@ -1883,13 +1883,17 @@ bool lastConnectedSSID(WiFiConnectionStatus *ConnParams)
         snprintf (ConnParams->ssidSession.bssid, sizeof(ConnParams->ssidSession.bssid), "%s", pairedSSIDInfo.ap_bssid);
         snprintf (ConnParams->ssidSession.security, sizeof(ConnParams->ssidSession.security), "%s", pairedSSIDInfo.ap_security);
         snprintf (ConnParams->ssidSession.security_WEPKey, sizeof(ConnParams->ssidSession.security_WEPKey), "%s", pairedSSIDInfo.ap_wep_key);
-        if ((strstr (ConnParams->ssidSession.security, SECURITY_MODE_WPA_PSK) != NULL ) ||
-            (strstr (ConnParams->ssidSession.security, SECURITY_MODE_SAE) != NULL ))
+        if (strstr (ConnParams->ssidSession.security, SECURITY_MODE_SAE) != NULL )
         {
             LOG_TRACE("[%s] SECURITY_MODE_SAE", MODULE_NAME);
-            ConnParams->ssidSession.security_mode=NET_WIFI_SECURITY_WPA3_SAE;//Same security_mode for both wpa2 and wpa3
+            ConnParams->ssidSession.security_mode=NET_WIFI_SECURITY_WPA3_SAE;
         }
-        else if (strcmp (ConnParams->ssidSession.security, SECURITY_MODE_WPA_EAP) == 0)
+        else if (strstr (ConnParams->ssidSession.security, SECURITY_MODE_WPA_PSK) != NULL)
+        {
+            LOG_TRACE("[%s] SECURITY_MODE_WPA_PSK", MODULE_NAME);
+            ConnParams->ssidSession.security_mode= NET_WIFI_SECURITY_WPA2_PSK_AES;
+        }
+        else if (strstr (ConnParams->ssidSession.security, SECURITY_MODE_WPA_EAP) != NULL)
         {
             LOG_TRACE("[%s] SECURITY_MODE_WPA_EAP", MODULE_NAME);
             ConnParams->ssidSession.security_mode=NET_WIFI_SECURITY_WPA2_ENTERPRISE_AES;
