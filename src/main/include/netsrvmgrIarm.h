@@ -68,6 +68,9 @@
 #define IARM_BUS_NETSRVMGR_API_getSTBip_family "getSTBip_family"
 #define IARM_BUS_NETSRVMGR_API_isConnectedToInternet "isConnectedToInternet"
 #define IARM_BUS_NETSRVMGR_API_setConnectivityTestEndpoints "setConnectivityTestEndpoints"
+#define IARM_BUS_NETSRVMGR_API_getInternetConnectionState "getInternetConnectionState"
+#define IARM_BUS_NETSRVMGR_API_monitorConnectivity "monitorConnectivity"
+#define IARM_BUS_NETSRVMGR_API_stopConnectivityMonitoring "stopConnectivityMonitoring"
 #define IARM_BUS_NETSRVMGR_API_isAvailable "isAvailable"
 #define IARM_BUS_NETSRVMGR_API_getPublicIP "getPublicIP"
 
@@ -85,6 +88,7 @@ typedef enum _NetworkManager_EventId_t {
         IARM_BUS_NETWORK_MANAGER_EVENT_INTERFACE_CONNECTION_STATUS,
         IARM_BUS_NETWORK_MANAGER_EVENT_INTERFACE_IPADDRESS,
         IARM_BUS_NETWORK_MANAGER_EVENT_DEFAULT_INTERFACE,
+        IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED,
         IARM_BUS_NETWORK_MANAGER_MAX,
 } IARM_Bus_NetworkManager_EventId_t;
  
@@ -164,8 +168,16 @@ typedef struct {
 typedef struct
 {
     unsigned char size;
-    char          endpoints[5][260]; // domain name max length + ':' + port number max chars + '\0' = 253+1+5+1 = 260
+    char          endpoints[5][512];
 } IARM_BUS_NetSrvMgr_Iface_TestEndpoints_t;
+
+typedef struct
+{
+    int connectivityState;
+    int monitorInterval;
+    bool monitorConnectivity;
+    char captivePortalURI[512];
+} IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t;
 
 typedef struct
 {

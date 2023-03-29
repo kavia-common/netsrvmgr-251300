@@ -3,6 +3,16 @@
 #include <unistd.h>
 #include "logging.h"
 #include "connectivity.h"
+#include "NetworkMgrMain.h"
+
+#ifdef SAFEC_RDKV
+#include "safec_lib.h"
+#else
+#define STRCPY_S(dest,size,source)                    \
+        strcpy(dest, source);
+#endif
+
+netMgrConfigProps confProp;
 
 int main (int argc, char* argv[])
 {
@@ -17,12 +27,12 @@ int main (int argc, char* argv[])
 
     rdk_logger_init(0 == access("/opt/debug.ini", R_OK) ? "/opt/debug.ini" : "/etc/debug.ini");
 
-    int connectivity;
-    for (int i = 1; (connectivity = test_connectivity(timeout_ms)) <= 0 && i < max_tries; i++)
+    bool connectivity;
+    for (int i = 1; (connectivity = test_connectivity(timeout_ms)) != true && i < max_tries; i++)
         sleep(1); // sleep 1s after a connectivity test failure before trying again
 
     fclose (stdout);
     fclose (stderr);
 
-    return (connectivity > 0) ? 0 : 1; // connectivity test successful => exit status 0
+    return connectivity? 0 : 1; // connectivity test successful => exit status 0
 }

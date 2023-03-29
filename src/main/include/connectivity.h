@@ -3,17 +3,36 @@
 
 #include <vector>
 #include <string>
-
+#include "NetworkMgrMain.h"
 /*
  * returns connectivity test endpoints as a vector of strings
  * endpoints are read from the file /opt/persistent/connectivity_test_endpoints
  * - this file must list endpoints separated by whitespace or newline
  * - if this file is empty or has only spaces/tabs, defaults will be populated
  */
-int get_connectivity_test_endpoints(std::vector<std::string>& endpoints);
 
-bool set_connectivity_test_endpoints(const std::vector<std::string>& endpoints);
+#define DEFAULT_MONITOR_THREAD_INTERVAL        5 // 5 sec IARM timeout
+#define DEFAULT_MONITOR_THREAD_ENABLED         0
 
-bool test_connectivity(long timeout_ms);
+typedef enum _nsm_connectivity_httpcode_t {
+    HttpStatus_respose_error                 = 99,
+    HttpStatus_200_OK                        = 200,
+    HttpStatus_204_No_Content                = 204,
+    HttpStatus_301_Moved_Permanentl          = 301,
+    HttpStatus_302_Found                     = 302,     // captive portal
+    HttpStatus_307_Temporary_Redirect        = 307,
+    HttpStatus_308_Permanent_Redirect        = 308,
+    HttpStatus_403_Forbidden                 = 403,
+    HttpStatus_404_Not_Found                 = 404,
+    HttpStatus_511_Authentication_Required   = 511      // captive portal RFC 6585
+}nsm_connectivity_httpcode_t;
 
+bool test_internet_connectivity(long timeout_ms);
+NSM_InternetState_t get_internet_connectivity_state(char *captive_portal);
+void set_endpoints(const std::vector<std::string>& endpoints);
+void enable_connectivity_monitor(int interval);
+void disable_connectivity_monitor();
+void start_connectivity_check();
+
+bool test_connectivity(long timeout_ms); // test_connectivity binary
 #endif /* CONNECTIVITY_H_ */

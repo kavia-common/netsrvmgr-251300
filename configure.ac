@@ -183,6 +183,19 @@ AC_ARG_ENABLE([debug],
          [echo " Debug symbols are enabled"])
 AM_CONDITIONAL([DEBUG], [test x$DEBUG = xtrue])
 
+INTERNET_TEST_APP=" "
+AC_ARG_ENABLE([internet-test-app],
+        AS_HELP_STRING([--enable-internet-test-app],[This will enable/disable test_internet app]),
+        [
+            case "${enableval}" in
+             yes) INTERNET_TEST_APP=true ;;
+             no) INTERNET_TEST_APP=false ;;
+            *) AC_MSG_ERROR([bad value ${enableval} for --enable-internet-test-app]) ;;
+             esac
+             ],
+        [echo " test internet app enabled"])
+AM_CONDITIONAL([INTERNET_TEST_APP], [test x$INTERNET_TEST_APP = xtrue])
+
 AC_ARG_ENABLE([nlmonitor],
         AS_HELP_STRING([--enable-nlmonitor],[This will enable/disable netlink monitor support.]),
         [

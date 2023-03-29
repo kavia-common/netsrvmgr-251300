@@ -43,6 +43,7 @@ extern "C" {
 
 #include "logging.h"
 #include "NetworkMedium.h"
+
 #ifdef ENABLE_IARM
 #include "irMgr.h"
 #include "comcastIrKeyCodes.h"
@@ -60,14 +61,14 @@ extern "C" {
 #define MAX_TIMEOUT_ON_DISCONNECT       "MAX_TIMEOUT_ON_DISCONNECT"
 #define ENABLE_LOST_FOUND_RUN           "ENABLE_LOST_FOUND"
 #define LAF_CONNECT_RETRY_INTERVAL      "LAF_CONNECT_RETRY_INTERVAL"
-#define LAF_CONNECT_START_INTERVAL 	"LAF_CONNECT_START_INTERVAL"
+#define LAF_CONNECT_START_INTERVAL      "LAF_CONNECT_START_INTERVAL"
 #define AUTHSERVER_URL                  "AUTHSERVER_URL"
 #define GET_AUTHTOKEN_URL               "GET_AUTHTOKEN_URL"
 #define GET_LFAT_URL                    "GET_LFAT_URL"
 #define SET_LFAT_URL                    "SET_LFAT_URL"
-#define DISABLE_WPS_XRE			"disableWpsXRE"
-#define LFAT_VERSION			"LFAT_VERSION"
-#define LFAT_TTL			"LFAT_TTL"
+#define DISABLE_WPS_XRE                 "disableWpsXRE"
+#define LFAT_VERSION                    "LFAT_VERSION"
+#define LFAT_TTL                        "LFAT_TTL"
 #define LAF_CONNECTION_RETRY            "LAF_CONNECTION_RETRY"
 
 #define STUN_CONFIG                     "Stun_Config"
@@ -78,21 +79,33 @@ extern "C" {
 #define STUN_BIND_TIMEOUT               "STUN_BIND_TIMEOUT"
 #define STUN_CACHE_TIMEOUT              "STUN_CACHE_TIMEOUT"
 
+#define CONNECTIVITY_CONFIG              "Connectivity_Config"
+#define CONNECTIVITY_MONITOR_ENABLE      "CONNECTIVITY_MONITOR_ENABLE"
+#define CONNECTIVITY_MONITOR_INTERVAL    "CONNECTIVITY_MONITOR_INTERVAL"
+#define CONNECTIVITY_ENDPOINT_1          "CONNECTIVITY_ENDPOINT_1"
+#define CONNECTIVITY_ENDPOINT_2          "CONNECTIVITY_ENDPOINT_2"
+#define CONNECTIVITY_ENDPOINT_3          "CONNECTIVITY_ENDPOINT_3"
+#define CONNECTIVITY_ENDPOINT_4          "CONNECTIVITY_ENDPOINT_4"
+#define CONNECTIVITY_ENDPOINT_5          "CONNECTIVITY_ENDPOINT_5"
+#define CAPTIVEPORTAL_MAX_LEN                  512
+#define CONNECTIVITY_URL_MAX_LENGTH            512
+#define CONNECTIVITY_ENDPOINT_MAX              5
+
 #define WIFI_BCK_PATHNAME				"/opt/persistent/wifi"
 #define WIFI_BCK_FILENAME				"/opt/persistent/wifi/wifiConnectionInfo.json"
 #define WIFI_CONN_DETAILS				"wifi_conn_details"
-#define SSID_STR 			"ssid"
-#define PSK_STR 			"psk"
-#define CONN_TYPE			"conn_type"
-#define MAX_TIME_OUT_PERIOD     60
-#define BUFFER_SIZE_128 128
+#define SSID_STR                        "ssid"
+#define PSK_STR                         "psk"
+#define CONN_TYPE                       "conn_type"
+#define MAX_TIME_OUT_PERIOD             60
+#define BUFFER_SIZE_128                 128
 
 /*Telemetery logging file configurations */
-#define TELEMETRY_LOGGING_PARAM_FILE "/etc/netsrvmgr_Telemetry_LoggingParams.json"
-#define T_PERIOD_1_INTERVAL  		"wifi_period1_time"
-#define T_PERIOD_1_PARAMETER_LIST "wifi_parameter_list_period1"
-#define T_PERIOD_2_INTERVAL  		"wifi_period2_time"
-#define T_PERIOD_2_PARAMETER_LIST "wifi_parameter_list_period2"
+#define TELEMETRY_LOGGING_PARAM_FILE    "/etc/netsrvmgr_Telemetry_LoggingParams.json"
+#define T_PERIOD_1_INTERVAL             "wifi_period1_time"
+#define T_PERIOD_1_PARAMETER_LIST       "wifi_parameter_list_period1"
+#define T_PERIOD_2_INTERVAL             "wifi_period2_time"
+#define T_PERIOD_2_PARAMETER_LIST       "wifi_parameter_list_period2"
 
 
 typedef struct {
@@ -100,6 +113,12 @@ typedef struct {
     GList* paramlist;
 } telemetryParams;
 
+typedef enum _NSM_InternetState{
+    NO_INTERNET,
+    LIMITED_INTERNET,
+    CAPTIVE_PORTAL,
+    FULLY_CONNECTED
+} NSM_InternetState_t;
 
 typedef enum _WiFiResult
 {
@@ -138,10 +157,18 @@ typedef struct _stunConfigProps
     uint16_t cache_timeout;
 } stunConfigProps;
 
+typedef struct _connectivityConfigProgs
+{
+    char endpoints[CONNECTIVITY_ENDPOINT_MAX][CONNECTIVITY_URL_MAX_LENGTH];
+    int monitorInterval_sec;   // seconds
+    bool enableMonitoring;
+} connectivityConfigProgs;
+
 typedef struct  _netMgrConfigProps
 {
     wifiMgrConfigProps wifiProps;
     stunConfigProps stunProps;
+    connectivityConfigProgs connectivityConfig;
 } netMgrConfigProps;
 
 /** @} */  //END OF GROUP NETSRVMGR_TYPES

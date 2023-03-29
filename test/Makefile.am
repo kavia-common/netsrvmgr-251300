@@ -35,3 +35,9 @@ AM_CXXFLAGS += $(IARM_CFLAGS)
 bin_PROGRAMS = wifiSrvMgrTestClient
 wifiSrvMgrTestClient_SOURCES = wifiSrvMgrTestClient.cpp
 
+if INTERNET_TEST_APP
+AM_CXXFLAGS += -I$(top_srcdir)/src/main/include
+
+bin_PROGRAMS += test_internet
+test_internet_SOURCES = test_internet.cpp
+endif

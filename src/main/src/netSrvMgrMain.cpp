@@ -121,6 +121,9 @@ static bool getDNSip(const unsigned int family, char *primaryDNS, char *secondar
 static IARM_Result_t getSTBip_family(void *arg);
 static IARM_Result_t isConnectedToInternet(void *arg);
 static IARM_Result_t setConnectivityTestEndpoints(void *arg);
+static IARM_Result_t getInternetConnectionState(void *arg);
+static IARM_Result_t monitorConnectivity(void *arg);
+static IARM_Result_t stopConnectivityMonitoring(void *arg);
 static IARM_Result_t isAvailable(void *arg);
 #ifdef ENABLE_STUN_CLIENT
 static IARM_Result_t getPublicIP(void* arg);
@@ -630,6 +633,9 @@ int main(int argc, char *argv[])
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_getSTBip_family, getSTBip_family);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_isConnectedToInternet, isConnectedToInternet);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_setConnectivityTestEndpoints, setConnectivityTestEndpoints);
+    IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_getInternetConnectionState, getInternetConnectionState);
+    IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_monitorConnectivity, monitorConnectivity);
+    IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_stopConnectivityMonitoring, stopConnectivityMonitoring);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_isAvailable, isAvailable);
 #ifdef ENABLE_STUN_CLIENT
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_getPublicIP, getPublicIP);
@@ -721,6 +727,9 @@ void netSrvMgr_start()
 
 #ifdef USE_RDK_MOCA_HAL
     MocaNetworkMgr::getInstance()->Start();
+#endif
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+    start_connectivity_check();
 #endif
 }
 
@@ -906,6 +915,57 @@ static bool read_ConfigProps()
                     confProp.stunProps.cache_timeout);
             }
 #endif
+            else if(0 == strncasecmp(CONNECTIVITY_CONFIG, groups[group], strlen(groups[group])))
+            {
+                keys = g_key_file_get_keys(key_file, groups[group], &num_keys, &error);
+                for(key = 0; key < num_keys; key++)
+                {
+                    value = g_key_file_get_value(key_file,	groups[group],	keys[key],	&error);
+
+                    LOG_DBG("[ \t\tkey %u/%u: \t%s => %s]", key, num_keys - 1, keys[key], value);
+
+                    if(0 == strncasecmp(CONNECTIVITY_MONITOR_ENABLE, keys[key], strlen(keys[key])))
+                    {
+                        confProp.connectivityConfig.enableMonitoring = (atoi(value) != 0) ? true : false;
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_MONITOR_INTERVAL, keys[key], strlen(keys[key])))
+                    {
+                        confProp.connectivityConfig.monitorInterval_sec = atoi(value);
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_ENDPOINT_1, keys[key], strlen(keys[key])))
+                    {
+                        STRCPY_S(confProp.connectivityConfig.endpoints[0], sizeof(confProp.connectivityConfig.endpoints[0]), value);
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_ENDPOINT_2, keys[key], strlen(keys[key])))
+                    {
+                        STRCPY_S(confProp.connectivityConfig.endpoints[1], sizeof(confProp.connectivityConfig.endpoints[0]), value);
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_ENDPOINT_3, keys[key], strlen(keys[key])))
+                    {
+                        STRCPY_S(confProp.connectivityConfig.endpoints[2], sizeof(confProp.connectivityConfig.endpoints[0]), value);
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_ENDPOINT_4, keys[key], strlen(keys[key])))
+                    {
+                        STRCPY_S(confProp.connectivityConfig.endpoints[3], sizeof(confProp.connectivityConfig.endpoints[0]), value);
+                    }
+                    else if(0 == strncasecmp(CONNECTIVITY_ENDPOINT_5, keys[key], strlen(keys[key])))
+                    {
+                        STRCPY_S(confProp.connectivityConfig.endpoints[4], sizeof(confProp.connectivityConfig.endpoints[0]), value);
+                    }
+
+                    if(value) g_free(value);
+                }
+                if(keys) g_strfreev(keys);
+
+                LOG_WARN("connectivity config: %s %ld endpoints = %s ; %s ; %s ; %s ; %s ",
+                    confProp.connectivityConfig.enableMonitoring?"true":"false",
+                    confProp.connectivityConfig.monitorInterval_sec,
+                    confProp.connectivityConfig.endpoints[0],
+                    confProp.connectivityConfig.endpoints[1],
+                    confProp.connectivityConfig.endpoints[2],
+                    confProp.connectivityConfig.endpoints[3],
+                    confProp.connectivityConfig.endpoints[4]);
+            }
         }
         if(groups) g_strfreev(groups);
     }
@@ -1235,7 +1295,7 @@ IARM_Result_t isConnectedToInternet(void *arg)
     LOG_ENTRY_EXIT;
     long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
     LOG_INFO("test_connectivity: : BEGIN timeout = %ldms", timeout_ms);
-    bool connectivity = test_connectivity(timeout_ms);
+    bool connectivity = test_internet_connectivity(timeout_ms);
     LOG_INFO("test_connectivity: : %s", connectivity ? "PASS" : "FAIL");
     *((bool*) arg) = connectivity;
     return IARM_RESULT_SUCCESS;
@@ -1246,7 +1306,74 @@ IARM_Result_t setConnectivityTestEndpoints(void *arg)
     LOG_ENTRY_EXIT;
     IARM_BUS_NetSrvMgr_Iface_TestEndpoints_t *param = (IARM_BUS_NetSrvMgr_Iface_TestEndpoints_t *)arg;
     std::vector<std::string> endpoints(param->endpoints, param->endpoints + param->size);
-    return set_connectivity_test_endpoints(endpoints) ? IARM_RESULT_SUCCESS : IARM_RESULT_IPCCORE_FAIL;
+
+    if(endpoints.size() < 1 | endpoints.size() > CONNECTIVITY_ENDPOINT_MAX)
+    {
+        LOG_ERR("Endpoint size  error %ld", endpoints.size());
+        return IARM_RESULT_IPCCORE_FAIL;
+    }
+    for (const auto& endpoint : endpoints)
+    {
+        if (endpoint.size() < 3)
+        {
+            LOG_ERR("Endpoint url lenth  error %ld", endpoint.size());
+            return IARM_RESULT_IPCCORE_FAIL;
+        }
+    }
+    set_endpoints(endpoints);
+    return IARM_RESULT_SUCCESS;
+}
+
+IARM_Result_t monitorConnectivity(void *arg)
+{
+    LOG_ENTRY_EXIT;
+    IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *param = (IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *)arg;
+    if(param->monitorConnectivity)
+    {
+        if(param->monitorInterval > DEFAULT_MONITOR_THREAD_INTERVAL)
+        {
+            enable_connectivity_monitor(param->monitorInterval);
+            LOG_INFO("monitorConnectivity started");
+            return IARM_RESULT_SUCCESS;
+        }
+    }
+    return IARM_RESULT_IPCCORE_FAIL;
+}
+
+IARM_Result_t stopConnectivityMonitoring(void *arg)
+{
+    LOG_ENTRY_EXIT;
+    IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *param = (IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *)arg;
+    if(!param->monitorConnectivity)
+    {
+       disable_connectivity_monitor();
+       LOG_INFO("connctivity monitoring stopped");
+       return IARM_RESULT_SUCCESS;
+    }
+    return IARM_RESULT_IPCCORE_FAIL;
+}
+
+IARM_Result_t getInternetConnectionState(void *arg)
+{
+    LOG_ENTRY_EXIT;
+
+    IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *param = (IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *)arg;
+    NSM_InternetState_t internetState = NO_INTERNET;
+    char captive_portal[CAPTIVEPORTAL_MAX_LEN] = {0};
+
+    internetState =  get_internet_connectivity_state(captive_portal);
+    param->connectivityState = internetState;
+    if (CAPTIVE_PORTAL == internetState) {
+        STRCPY_S(param->captivePortalURI, sizeof(param->captivePortalURI), captive_portal);
+        LOG_INFO("Internet connection state < %d > redirect URI %s ",  param->connectivityState, param->captivePortalURI);
+    }
+    else
+    {
+        LOG_INFO("Internet connection state < %d > ", param->connectivityState);
+        STRCPY_S(param->captivePortalURI, sizeof(param->captivePortalURI), "");
+    }
+
+    return IARM_RESULT_SUCCESS;
 }
 
 IARM_Result_t isAvailable(void *arg)
@@ -1873,7 +2000,7 @@ bool getPublicIP (IARM_BUS_NetSrvMgr_Iface_StunRequest_t* param)
 
     long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
     LOG_DBG("BEGIN timeout = %ldms", timeout_ms);
-    bool connectivity = (test_connectivity(timeout_ms) > 0);
+    bool connectivity = test_internet_connectivity(timeout_ms);
     if (!connectivity)
     {
         LOG_ERR("testConnectivity failed: internet not available");

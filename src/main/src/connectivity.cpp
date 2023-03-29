@@ -1,5 +1,3 @@
-#include "connectivity.h"
-#include "logging.h"
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
@@ -9,77 +7,53 @@
 #include <algorithm>
 #include <time.h>
 #include <curl/curl.h>
+#include <atomic>
+#include <stdlib.h>
+#include <pthread.h>
 
-int get_connectivity_test_endpoints(std::vector<std::string>& endpoints)
+#include "libIBus.h"
+#include "libIARM.h"
+#include "libIARMCore.h"
+#include "NetworkMgrMain.h"
+#include "netsrvmgrIarm.h"
+#include "connectivity.h"
+#include "logging.h"
+
+extern netMgrConfigProps confProp;
+
+static std::vector<std::string> g_endpoints { "http://clients3.google.com/generate_204",
+                                                    "http://gstatic.com/generate_204",
+                                                    "http://edge-http.microsoft.com/captiveportal/generate_204" };
+
+NSM_InternetState_t PrevInternetMonitorState = NO_INTERNET;
+static pthread_t connct_thrd = 0;
+pthread_mutex_t endpoint_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static std::vector<std::string> get_endpoints()
 {
-    static const int MAX_CONNECTIVITY_TEST_ENDPOINTS = 5;
-
     LOG_ENTRY_EXIT;
-
-    const char* filename = "/opt/persistent/connectivity_test_endpoints";
-
-    std::ifstream ifs(filename);
-    if (ifs.is_open())
+    std::vector<std::string> endpoints;
+    pthread_mutex_lock(&endpoint_mutex);
+    for (auto endpoint : g_endpoints)
     {
-        for (std::string endpoint; endpoints.size() < MAX_CONNECTIVITY_TEST_ENDPOINTS && ifs >> endpoint;)
-            endpoints.push_back(endpoint);
-        ifs.close();
+        endpoints.push_back(endpoint);
     }
-
-    if (endpoints.size() < 2) //minimum two endpoints should be there
-    {
-        LOG_WARN("%d endpoints not sufficient. adding default endpoints to %s", endpoints.size(), filename);
-
-        if (access("/lib/systemd/system/xre-receiver.service", F_OK) == 0)
-        {
-            endpoints.push_back("xre.ccp.xcal.tv:10601");
-            endpoints.push_back("google.com");
-            endpoints.push_back("espn.com");
-        }
-        else
-        {
-            endpoints.push_back("google.com");
-            endpoints.push_back("espn.com");
-            endpoints.push_back("speedtest.net");
-        }
-        set_connectivity_test_endpoints(endpoints);
-    }
-
-    std::string endpoints_str;
-    for (const auto& endpoint : endpoints)
-        endpoints_str.append(endpoint).append(" ");
-    LOG_INFO("endpoints = %s", endpoints_str.c_str());
-
-    return endpoints.size();
+    pthread_mutex_unlock(&endpoint_mutex);
+    return endpoints;
 }
 
-bool set_connectivity_test_endpoints(const std::vector<std::string>& endpoints)
+void set_endpoints(const std::vector<std::string>& endpoints)
 {
     LOG_ENTRY_EXIT;
-
-    std::string endpoints_string;
+    pthread_mutex_lock(&endpoint_mutex);
+    g_endpoints.clear();
     for (auto endpoint : endpoints)
     {
-        endpoints_string.append(endpoint.c_str());
-        endpoints_string.push_back(' ');
+        g_endpoints.push_back(endpoint);
+        LOG_INFO("endpoint = %s",endpoint.c_str());
     }
-    LOG_INFO( "%s", endpoints_string.c_str());
-    std::replace(endpoints_string.begin(), endpoints_string.end(), ' ', '\n');
-
-    FILE *f = fopen("/opt/persistent/connectivity_test_endpoints", "w");
-    if (f == NULL)
-    {
-        LOG_ERR("fopen error %d (%s)", errno, strerror(errno));
-        return false;
-    }
-    fprintf(f, "%s", endpoints_string.c_str());
-    if (0 != fclose(f))
-    {
-        LOG_ERR("fclose error %d (%s)", errno, strerror(errno));
-        return false;
-    }
-
-    return true;
+    LOG_INFO("endpoint size = %ld", g_endpoints.size());
+    pthread_mutex_unlock(&endpoint_mutex);
 }
 
 static long current_time ()
@@ -89,23 +63,96 @@ static long current_time ()
     return (ts.tv_sec * 1000) + (ts.tv_nsec / 1000000);
 }
 
-bool test_connectivity(long timeout_ms)
+static NSM_InternetState_t check_response_code(const std::vector<int> &responses)
+{
+    nsm_connectivity_httpcode_t http_response_code = HttpStatus_respose_error;
+    NSM_InternetState_t InternetConnectionState = NO_INTERNET;
+
+    int size = responses.size();
+    for (const auto& response : responses)
+        LOG_DBG("response code = %d ", response);
+
+    if (size == 1)
+    {
+         http_response_code = static_cast<nsm_connectivity_httpcode_t> (responses[0]);
+    }
+    else if (size == 2)
+    {
+         if (responses[0] == responses[1])
+            http_response_code = static_cast<nsm_connectivity_httpcode_t> (responses[0]);
+    }
+    else if (size >= 3)
+    {
+        for (int i = 0; i < 2; i++) {
+
+            int count = 1;
+            for (int index = 1 + i; index < size; index++) {
+                if (responses[i] == responses[index])
+                    count++;
+            }
+            if (count >= size - 1) {
+                http_response_code = static_cast<nsm_connectivity_httpcode_t> (responses[i]);
+                break;
+            }
+        }
+    }
+
+    if ( http_response_code <= HttpStatus_respose_error )
+    {
+        LOG_ERR ("response code error = <%d> internet connection state = <%d>", http_response_code, InternetConnectionState);
+        return InternetConnectionState;
+    }
+
+    switch(http_response_code)
+    {
+        case HttpStatus_200_OK:
+            InternetConnectionState = LIMITED_INTERNET;
+            break;
+        case HttpStatus_204_No_Content:
+            InternetConnectionState = FULLY_CONNECTED;
+            break;
+        case HttpStatus_302_Found:
+        case HttpStatus_511_Authentication_Required:
+            InternetConnectionState = CAPTIVE_PORTAL;
+            break;
+        default:
+            InternetConnectionState = NO_INTERNET;
+    }
+
+    LOG_INFO ("Response code  = <%d> internet connection state = <%d>", http_response_code, InternetConnectionState);
+
+    return InternetConnectionState;
+}
+
+static size_t writeFunction(void* ptr, size_t size, size_t nmemb, std::string* data) {
+#ifdef DBG_CURL_GET_RESPONSE
+    LOG_DBG("%s",(char*)ptr);
+#endif
+    return size * nmemb;
+}
+
+static NSM_InternetState_t check_internet_connection_state(const std::vector<std::string> &endpoints, char *c_portal, long timeout_ms)
 {
     LOG_ENTRY_EXIT;
 
-    std::vector<std::string> endpoints;
-    int endpoints_count = get_connectivity_test_endpoints(endpoints);
     long deadline = current_time() + timeout_ms, time_now = 0, time_earlier = 0;
+
+    if(endpoints.size() < 1) {
+        LOG_ERR("endpoints size error ! ");
+        return NO_INTERNET;
+    }
 
     CURLM *curl_multi_handle = curl_multi_init();
     if (!curl_multi_handle)
     {
         LOG_ERR("curl_multi_init returned NULL");
-        return -1;
+        return NO_INTERNET;
     }
 
     CURLMcode mc;
     std::vector<CURL*> curl_easy_handles;
+    std::vector<int> http_responses;
+
     for (const auto& endpoint : endpoints)
     {
         CURL *curl_easy_handle = curl_easy_init();
@@ -116,7 +163,9 @@ bool test_connectivity(long timeout_ms)
         }
         curl_easy_setopt(curl_easy_handle, CURLOPT_URL, endpoint.c_str());
         curl_easy_setopt(curl_easy_handle, CURLOPT_PRIVATE, endpoint.c_str());
-        curl_easy_setopt(curl_easy_handle, CURLOPT_CONNECT_ONLY, 1L);
+        curl_easy_setopt(curl_easy_handle, CURLOPT_USERAGENT, "RDKCaptiveCheck/1.0");
+        curl_easy_setopt(curl_easy_handle, CURLOPT_HTTPGET, 1L);
+        curl_easy_setopt(curl_easy_handle, CURLOPT_WRITEFUNCTION, writeFunction);
         curl_easy_setopt(curl_easy_handle, CURLOPT_TIMEOUT_MS, deadline - current_time());
         if (rdk_dbg_enabled(LOG_NMGR, RDK_LOG_DEBUG) == TRUE || rdk_dbg_enabled(LOG_NMGR, RDK_LOG_TRACE2) == TRUE)
              curl_easy_setopt(curl_easy_handle, CURLOPT_VERBOSE, 1L);
@@ -129,11 +178,14 @@ bool test_connectivity(long timeout_ms)
         curl_easy_handles.push_back(curl_easy_handle);
     }
 
-    int connectivity = 0, handles, msgs_left;
+    int handles, msgs_left;
+    char *url = nullptr;
+
 #if LIBCURL_VERSION_NUM < 0x074200
     int numfds, repeats = 0;
 #endif
     char *endpoint;
+
     while (1)
     {
         if (CURLM_OK != (mc = curl_multi_perform(curl_multi_handle, &handles)))
@@ -141,15 +193,30 @@ bool test_connectivity(long timeout_ms)
             LOG_ERR("curl_multi_perform returned %d (%s)", mc, curl_multi_strerror(mc));
             break;
         }
+
         for (CURLMsg *msg; NULL != (msg = curl_multi_info_read(curl_multi_handle, &msgs_left)); )
         {
+            long response_code = -1;
             if (msg->msg != CURLMSG_DONE)
                 continue;
-            if (CURLE_OK == msg->data.result)
-                connectivity++;
-            curl_easy_getinfo(msg->easy_handle, CURLINFO_PRIVATE, &endpoint);
-            LOG_INFO("endpoint = <%s> error = %d (%s)", endpoint, msg->data.result, curl_easy_strerror(msg->data.result));
+            if (CURLE_OK == msg->data.result) {
+                curl_easy_getinfo(msg->easy_handle, CURLINFO_PRIVATE, &endpoint);
+                if (curl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE, &response_code) == CURLE_OK)  {
+                    LOG_DBG("endpoint = <%s> response code <%ld>",endpoint, response_code);
+                    if (HttpStatus_302_Found == response_code) {
+                        if ( (curl_easy_getinfo(msg->easy_handle, CURLINFO_REDIRECT_URL, &url) == CURLE_OK) && url != nullptr) {
+                            LOG_DBG("captive portal found !!!");
+                            if (c_portal != NULL)
+                               strncpy(c_portal, url, CAPTIVEPORTAL_MAX_LEN-1);
+                        }
+                    }
+                }
+             }
+             else
+                LOG_ERR("endpoint = <%s> error = %d (%s)", endpoint, msg->data.result, curl_easy_strerror(msg->data.result));
+            http_responses.push_back(response_code);
         }
+
         time_earlier = time_now;
         time_now = current_time();
         if (handles == 0 || time_now >= deadline)
@@ -176,8 +243,8 @@ bool test_connectivity(long timeout_ms)
         }
 #endif
     }
-    LOG_INFO("connectivity = %d, endpoints count = %d, handles = %d, deadline = %ld, time_now = %ld, time_earlier = %ld",
-        connectivity, endpoints_count, handles, deadline, time_now, time_earlier);
+    LOG_INFO("endpoints count = %ld response count %ld, handles = %d, deadline = %ld, time_now = %ld, time_earlier = %ld",
+        endpoints.size(),http_responses.size(), handles, deadline, time_now, time_earlier);
 
     for (const auto& curl_easy_handle : curl_easy_handles)
     {
@@ -188,7 +255,128 @@ bool test_connectivity(long timeout_ms)
     }
     curl_multi_cleanup(curl_multi_handle);
 
-    if (connectivity >= endpoints_count - 1) // checking ~90% endpoints connectivity
-        return true;
-    return false;
+    return check_response_code(http_responses);
+}
+
+void *connectivityMonitorThrd(void* arg)
+{
+    LOG_ENTRY_EXIT;
+    int timeout = *(static_cast<int*>(arg));
+
+    LOG_DBG("connectivity monitor init with %d sec timeout", timeout);
+    while(1)
+    {
+        NSM_InternetState_t NewInternetState = get_internet_connectivity_state(NULL);
+        if( (NewInternetState != PrevInternetMonitorState) )
+        {
+            LOG_INFO("Internet connection changed form %d to %d ", PrevInternetMonitorState, NewInternetState);
+            PrevInternetMonitorState = NewInternetState;
+            if (IARM_RESULT_SUCCESS == IARM_Bus_BroadcastEvent(IARM_BUS_NM_SRV_MGR_NAME, (IARM_EventId_t) IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED, (void *)&NewInternetState, sizeof(NewInternetState)))
+            {
+                LOG_INFO("Successfully send IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED event");
+            }
+        }
+        sleep(timeout);
+        LOG_INFO ("connectivity monitor %d sec timeout !", timeout);
+    }
+}
+
+void enable_connectivity_monitor(int interval)
+{
+    LOG_ENTRY_EXIT;
+
+    int ret = -1;
+    static int monitorInterval;
+
+    if(0 != connct_thrd) // running
+    {
+        disable_connectivity_monitor();
+    }
+
+    monitorInterval = interval;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+
+    if (0 != (ret = pthread_create(&connct_thrd, &attr, &connectivityMonitorThrd, &monitorInterval)))
+    {
+        LOG_ERR("connectivity monitor Thread failed <error = %d> ", ret);
+    }
+    else
+    {
+        LOG_INFO("connectivity monitor started with interval %d ", monitorInterval);
+    }
+}
+
+void disable_connectivity_monitor()
+{
+    LOG_ENTRY_EXIT;
+    if (connct_thrd)
+    {
+        if (pthread_cancel(connct_thrd) == -1)
+        {
+            LOG_ERR("connectivity monitor thread cancel failed!");
+        }
+        else
+        {
+            connct_thrd = 0;
+            LOG_INFO("connectivity monitoring thread canceled");
+        }
+    }
+    else
+    {
+        LOG_WARN("connectivity monitoring thread not activated yet");
+    }
+}
+
+bool test_internet_connectivity (long timeout_ms)
+{
+    LOG_ENTRY_EXIT;
+    NSM_InternetState_t InternetState = check_internet_connection_state (get_endpoints(), NULL, timeout_ms);
+    LOG_DBG("test_connectivity = %d ", InternetState);
+    return (InternetState == FULLY_CONNECTED ? true: false);
+}
+
+bool test_connectivity (long timeout_ms)
+{
+    LOG_ENTRY_EXIT;
+    NSM_InternetState_t InternetState = check_internet_connection_state (get_endpoints(), NULL, timeout_ms);
+    LOG_DBG("test_connectivity = %d ", InternetState);
+    return (InternetState != NO_INTERNET ? true: false);
+}
+
+NSM_InternetState_t get_internet_connectivity_state(char *captive_portal)
+{
+    LOG_ENTRY_EXIT;
+    long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
+    return check_internet_connection_state (get_endpoints(), captive_portal, timeout_ms);
+}
+
+void start_connectivity_check()
+{
+    LOG_ENTRY_EXIT;
+
+    std::vector<std::string> endpoints;
+    for (int eCount = 0 ; eCount < CONNECTIVITY_ENDPOINT_MAX ; eCount++) // maximum 5 enpoints
+    {
+        if(strlen(confProp.connectivityConfig.endpoints[eCount]) > 3) //minimum url length 3
+        {
+            endpoints.push_back(confProp.connectivityConfig.endpoints[eCount]);
+        }
+    }
+
+    if(endpoints.size() < 1)
+    {
+        LOG_WARN("NO endpoint found Default endpoints");
+    }
+    else
+    {
+        set_endpoints(endpoints);
+    }
+
+    if (confProp.connectivityConfig.enableMonitoring)
+    {
+        LOG_DBG("starting internet connectivity monitoring ! %d sec ", confProp.connectivityConfig.monitorInterval_sec);
+        enable_connectivity_monitor(confProp.connectivityConfig.monitorInterval_sec);
+    }
 }
