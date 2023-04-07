@@ -66,6 +66,9 @@ public:
     static IARM_Result_t isStopLNFWhileDisconnected(void *arg);
     static IARM_Result_t getSwitchToPrivateResults(void *arg);
     static IARM_Result_t isAutoSwitchToPrivateEnabled(void *arg);
+    static IARM_Result_t switchtoPrivate(void *arg);
+    static IARM_Result_t setStopLNFWhileDisconnected(void *arg);
+    static IARM_Result_t setAutoSwitchToPrivateEnabled(void *arg);
 
 #ifdef WIFI_CLIENT_ROAMING
     static IARM_Result_t setRoamingCtrls(void *arg);

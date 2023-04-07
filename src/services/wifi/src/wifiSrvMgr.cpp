@@ -319,9 +319,9 @@ int  WiFiNetworkMgr::Init()
 #ifdef ENABLE_LOST_FOUND
     IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_getLNFState, getLNFState);
     IARM_Bus_RegisterEventHandler(IARM_BUS_AUTHSERVICE_NAME, IARM_BUS_AUTHSERVICE_EVENT_SWITCH_TO_PRIVATE, _eventHandler);
-    IARM_Bus_RegisterEventHandler(IARM_BUS_NM_SRV_MGR_NAME, IARM_BUS_NETWORK_MANAGER_EVENT_SWITCH_TO_PRIVATE, _eventHandler);
-    IARM_Bus_RegisterEventHandler(IARM_BUS_NM_SRV_MGR_NAME, IARM_BUS_NETWORK_MANAGER_EVENT_STOP_LNF_WHILE_DISCONNECTED, _eventHandler);
-    IARM_Bus_RegisterEventHandler(IARM_BUS_NM_SRV_MGR_NAME, IARM_BUS_NETWORK_MANAGER_EVENT_AUTO_SWITCH_TO_PRIVATE_ENABLED, _eventHandler);
+    IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_switchToPrivate, switchtoPrivate);
+    IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_setStopLNFWhileDisconnected, setStopLNFWhileDisconnected);
+    IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_setAutoSwitchToPrivateEnabled, setAutoSwitchToPrivateEnabled);
     IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_isStopLNFWhileDisconnected, isStopLNFWhileDisconnected);
     IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_isAutoSwitchToPrivateEnabled, isAutoSwitchToPrivateEnabled);
     IARM_Bus_RegisterCall(IARM_BUS_WIFI_MGR_API_getSwitchToPrivateResults, getSwitchToPrivateResults);
@@ -899,6 +899,68 @@ IARM_Result_t WiFiNetworkMgr::getLNFState(void *arg)
     param->status = true;
     param->data.wifiLNFStatus = get_WiFiLNFStatusCode();
     LOG_TRACE("[%s] Exit", MODULE_NAME );
+    return ret;
+}
+IARM_Result_t WiFiNetworkMgr::switchtoPrivate(void *arg)
+{
+    IARM_Result_t ret = IARM_RESULT_SUCCESS;
+    LOG_TRACE("[%s] Enter", MODULE_NAME );
+    int *value = (int *)arg;
+    if ((!bDeviceActivated)&&(*value == DEVICE_ACTIVATED))
+    {
+        LOG_INFO("[%s] Service Manager msg Box Activated ", MODULE_NAME);
+        bDeviceActivated = true;
+    }
+    if(!bAutoSwitchToPrivateEnabled)
+    {
+        LOG_INFO("[%s] explicit call to switch to private", MODULE_NAME);
+        bSwitch2Private=true;
+        lnfConnectPrivCredentials();
+    }
+    LOG_TRACE("[%s] Exit", MODULE_NAME );
+
+    return ret;
+}
+IARM_Result_t WiFiNetworkMgr::setStopLNFWhileDisconnected(void *arg)
+{
+    IARM_Result_t ret = IARM_RESULT_SUCCESS;
+    LOG_TRACE("[%s] Enter", MODULE_NAME );
+
+    bool *param = (bool *)arg;
+    if(*param == bStopLNFWhileDisconnected)
+    {
+        LOG_INFO("[%s] Discarding stopLNFWhileDisconnected event since there is no change in value existing %d new %d ", MODULE_NAME,bStopLNFWhileDisconnected,*param);
+    }
+    LOG_INFO("[%s] event handler of stopLNFWhileDisconnected old value %d current value %d", MODULE_NAME, bStopLNFWhileDisconnected,*param);
+    bStopLNFWhileDisconnected=*param;
+    if((!bStopLNFWhileDisconnected) && (confProp.wifiProps.bEnableLostFound) && (gWifiLNFStatus != CONNECTED_PRIVATE))
+    {
+        lnfConnectPrivCredentials();
+        LOG_INFO("[%s] starting LnF since stopLNFWhileDisconnected value is %d.",MODULE_NAME,bStopLNFWhileDisconnected);
+    }
+    LOG_TRACE("[%s] Exit", MODULE_NAME );
+
+    return ret;
+}
+IARM_Result_t WiFiNetworkMgr::setAutoSwitchToPrivateEnabled(void *arg)
+{
+    IARM_Result_t ret = IARM_RESULT_SUCCESS;
+    LOG_TRACE("[%s] Enter", MODULE_NAME );
+
+    bool *param = (bool *)arg;
+    if(*param == bAutoSwitchToPrivateEnabled)
+    {
+        LOG_INFO("[%s]  Discarding  event bAutoSwitchToPrivateEnabled  since there is no change in value existing %d new %d", MODULE_NAME,bAutoSwitchToPrivateEnabled,*param);
+    }
+    LOG_INFO("[%s]  event handler  of bAutoSwitchToPrivateEnabled old value %d current value %d ", MODULE_NAME,bAutoSwitchToPrivateEnabled,*param);
+    bAutoSwitchToPrivateEnabled=*param;
+    if((gWifiLNFStatus != CONNECTED_PRIVATE) && bAutoSwitchToPrivateEnabled)
+    {
+        lnfConnectPrivCredentials();
+        LOG_INFO("[%s] starting LnF since AutoSwitchToPrivateEnabled value is %d.", MODULE_NAME,bAutoSwitchToPrivateEnabled);
+    }
+    LOG_TRACE("[%s] Exit", MODULE_NAME );
+
     return ret;
 }
 #endif // ENABLE_LOST_FOUND
@@ -1745,63 +1807,6 @@ static void _eventHandler(const char *owner, IARM_EventId_t eventId, void *data,
             {
                 LOG_INFO("[%s] Auth service msg  Box Activated ", MODULE_NAME);
                 bDeviceActivated = true;
-            }
-        }
-        break;
-        default:
-            break;
-        }
-    }
-    else if (strcmp(owner, IARM_BUS_NM_SRV_MGR_NAME)  == 0) {
-        switch (eventId) {
-        case IARM_BUS_NETWORK_MANAGER_EVENT_SWITCH_TO_PRIVATE:
-        {
-            IARM_BUS_NetworkManager_EventData_t *param = (IARM_BUS_NetworkManager_EventData_t *)data;
-            if ((!bDeviceActivated)&&(param->value == DEVICE_ACTIVATED))
-            {
-                LOG_INFO("[%s] Service Manager msg Box Activated ", MODULE_NAME);
-                bDeviceActivated = true;
-            }
-            if(!bAutoSwitchToPrivateEnabled)
-            {
-              LOG_INFO("[%s] explicit call to switch to private", MODULE_NAME);
-              bSwitch2Private=true;
-	      lnfConnectPrivCredentials();
-            }
-        }
-        break;
-        case IARM_BUS_NETWORK_MANAGER_EVENT_STOP_LNF_WHILE_DISCONNECTED:
-        {
-            bool *param = (bool *)data;
-            if(*param == bStopLNFWhileDisconnected)
-            {
-                LOG_INFO("[%s] Discarding stopLNFWhileDisconnected event since there is no change in value existing %d new %d ", MODULE_NAME,bStopLNFWhileDisconnected,*param);
-                break;
-            }
-            LOG_INFO("[%s] event handler of stopLNFWhileDisconnected old value %d current value %d", MODULE_NAME, bStopLNFWhileDisconnected,*param);
-            bStopLNFWhileDisconnected=*param;
-            if((!bStopLNFWhileDisconnected) && (confProp.wifiProps.bEnableLostFound) && (gWifiLNFStatus != CONNECTED_PRIVATE))
-            {
-               lnfConnectPrivCredentials();
-               LOG_INFO("[%s] starting LnF since stopLNFWhileDisconnected value is %d.",MODULE_NAME,bStopLNFWhileDisconnected);
-            }
-        }
-        break;
-        case IARM_BUS_NETWORK_MANAGER_EVENT_AUTO_SWITCH_TO_PRIVATE_ENABLED:
-        {
-            bool *param = (bool *)data;
-            if(*param == bAutoSwitchToPrivateEnabled)
-            {
-                LOG_INFO("[%s]  Discarding  event bAutoSwitchToPrivateEnabled  since there is no change in value existing %d new %d", MODULE_NAME,bAutoSwitchToPrivateEnabled,*param);
-                break;
-            }
-            LOG_INFO("[%s]  event handler  of bAutoSwitchToPrivateEnabled old value %d current value %d ", MODULE_NAME,bAutoSwitchToPrivateEnabled,*param);
-            bAutoSwitchToPrivateEnabled=*param;
-            if((gWifiLNFStatus != CONNECTED_PRIVATE) && bAutoSwitchToPrivateEnabled)
-            {
-               lnfConnectPrivCredentials();
-               LOG_INFO("[%s] starting LnF since AutoSwitchToPrivateEnabled value is %d.", MODULE_NAME,bAutoSwitchToPrivateEnabled);
-
             }
         }
         break;

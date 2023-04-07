@@ -76,7 +76,9 @@
 #define IARM_BUS_WIFI_MGR_API_getSwitchToPrivateResults     "getSwitchToPrivateResults"     /**< Get all switch to private results */
 #define IARM_BUS_WIFI_MGR_API_isAutoSwitchToPrivateEnabled  "isAutoSwitchToPrivateEnabled"  /**< Inform whether switch to private is enabled */
 #define IARM_BUS_WIFI_MGR_API_getPairedSSIDInfo             "getPairedSSIDInfo"             /**< Get last paired ssid info */
-
+#define IARM_BUS_WIFI_MGR_API_switchToPrivate               "switchtoPrivate"               /**< Switch to private */
+#define IARM_BUS_WIFI_MGR_API_setStopLNFWhileDisconnected   "setStopLNFWhileDisconnected"   /**< Set Flag for stopped the LNF*/
+#define IARM_BUS_WIFI_MGR_API_setAutoSwitchToPrivateEnabled "setAutoSwitchToPrivateEnabled"  /**< Set Flag to switch to private */
 
 /*Diagnostic Apis */
 #define IARM_BUS_WIFI_MGR_API_getRadioProps         "getRadioProps"           /**< Retrieve the get radio status properties */
@@ -415,16 +417,6 @@ typedef struct _IARM_BUS_WiFi_DiagsPropParam_t {
     bool status;
     IARM_Bus_WiFiSrvMgr_NumEntry_t numEntry;
 } IARM_BUS_WiFi_DiagsPropParam_t;
-
-typedef enum _NetworkManager_WiFi_EventId_t {
-        IARM_BUS_NETWORK_MANAGER_EVENT_SWITCH_TO_PRIVATE = 5,
-        IARM_BUS_NETWORK_MANAGER_EVENT_STOP_LNF_WHILE_DISCONNECTED,
-        IARM_BUS_NETWORK_MANAGER_EVENT_AUTO_SWITCH_TO_PRIVATE_ENABLED,
-        IARM_BUS_NETWORK_MANAGER_EVENT_MAX,
-} IARM_Bus_NetworkManager_WiFi_EventId_t;
-typedef struct _IARM_BUS_NetworkManager_EventData_t {
-        int value;
-} IARM_BUS_NetworkManager_EventData_t;
 
 #ifdef WIFI_CLIENT_ROAMING
 typedef enum _WiFi_Roaming_Status_t {
