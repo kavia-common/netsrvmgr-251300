@@ -132,7 +132,6 @@ static IARM_Result_t getPublicIP(void* arg);
 
 #if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
 static bool isFeatureEnabled(const char* feature);
-static bool validate_interface_can_be_disabled (const char* interface);
 #ifdef ENABLE_NLMONITOR
 static bool getDefaultInterface(std::string &interface, std::string &gateway);
 #endif // ifdef ENABLE_NLMONITOR
@@ -665,25 +664,6 @@ bool isFeatureEnabled(const char* feature)
     }
     LOG_INFO( "name = %s, type = %d, value = %s", param.name, param.type, param.value);
     return (strcmp(param.value, "true") == 0);
-}
-
-bool validate_interface_can_be_disabled (const char* interface)
-{
-    if (isFeatureEnabled("Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.Network.AllowDisableDefaultNetwork.Enable"))
-        return true;
-
-    char activeInterface[INTERFACE_SIZE];
-    if (!netSrvMgrUtiles::getRouteInterfaceType (activeInterface))
-    {
-        LOG_ERR("Cannot determine the active interface");
-        return false;
-    }
-    if (strcmp (interface, activeInterface) == 0)
-    {
-        LOG_ERR("Cannot disable the active interface '%s'", activeInterface);
-        return false;
-    }
-    return true;
 }
 
 #ifdef USE_RDK_WIFI_HAL
@@ -1566,7 +1546,7 @@ bool setInterfaceEnabled (const char* interface, bool enabled, bool persist)
             launch_pni_controller();
             return true;
         }
-        else // if (validate_interface_can_be_disabled(interface)) not needed for ETHERNET as per clarification in ticket
+        else
         {
             mark("ethernet_disallowed", persist); // touch marker file that says "ETHERNET is disallowed"
             setInterfaceState (getenvOrDefault("ETHERNET_INTERFACE", ""), false);
@@ -1584,18 +1564,13 @@ bool setInterfaceEnabled (const char* interface, bool enabled, bool persist)
             launch_pni_controller();
             return true;
         }
-        else if (validate_interface_can_be_disabled(interface))
+        else
         {
             mark("wifi_disallowed", persist); // touch marker file that says "WIFI is disallowed"
             setInterfaceState (getenvOrDefault("WIFI_INTERFACE", ""), false);
             WiFiNetworkMgr::getInstance()->setWifiEnabled(false);
             launch_pni_controller();
             return true;
-        }
-        else
-        {
-            LOG_ERR("failed. interface [%s] cannot be disabled.", interface);
-            return false;
         }
     }
 #endif // ifndef USE_RDK_WIFI_HAL
