@@ -1853,6 +1853,7 @@ IARM_Result_t WiFiNetworkMgr::getSSIDProps(void *arg)
 
     LOG_TRACE("[%s] Exit", MODULE_NAME );
 #endif
+    param->status = true;
     return ret;
 }
 
