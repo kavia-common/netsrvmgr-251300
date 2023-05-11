@@ -1,6 +1,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#include <stdlib.h>
 #include <vector>
 #include <string>
 #include <fstream>
@@ -8,8 +9,9 @@
 #include <time.h>
 #include <curl/curl.h>
 #include <atomic>
-#include <stdlib.h>
-#include <pthread.h>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 
 #include "libIBus.h"
 #include "libIARM.h"
@@ -22,30 +24,37 @@
 extern netMgrConfigProps confProp;
 
 static std::vector<std::string> g_endpoints { "http://clients3.google.com/generate_204",
-                                                    "http://gstatic.com/generate_204",
-                                                    "http://edge-http.microsoft.com/captiveportal/generate_204" };
+                                              "http://gstatic.com/generate_204",
+                                              "http://edge-http.microsoft.com/captiveportal/generate_204" };
 
-NSM_InternetState_t PrevInternetMonitorState = NO_INTERNET;
-static pthread_t connct_thrd = 0;
-pthread_mutex_t endpoint_mutex = PTHREAD_MUTEX_INITIALIZER;
+std::thread monitorThrd;
+std::thread signalThrd;
+std::condition_variable cv_monitor;
+std::mutex mtx_monitor;   // for conditional varibales
+std::mutex endpointMutex; // mutex for endpoints vector
+
+std::atomic<int> gPrevInternetState = -1;
+std::atomic<int> gSignalCount(0);
+std::atomic<int> gMonitorInterval(30); // default monitor interval 30 sec
+std::atomic<bool> gIsSignalThrdRunning(false);
+std::atomic<bool> gIsMonitorThrdRunning(false);
 
 static std::vector<std::string> get_endpoints()
 {
     LOG_ENTRY_EXIT;
+    const std::lock_guard<std::mutex> lock(endpointMutex);
     std::vector<std::string> endpoints;
-    pthread_mutex_lock(&endpoint_mutex);
     for (auto endpoint : g_endpoints)
     {
         endpoints.push_back(endpoint);
     }
-    pthread_mutex_unlock(&endpoint_mutex);
     return endpoints;
 }
 
-void set_endpoints(const std::vector<std::string>& endpoints)
+void setEndpoints(const std::vector<std::string>& endpoints)
 {
     LOG_ENTRY_EXIT;
-    pthread_mutex_lock(&endpoint_mutex);
+    const std::lock_guard<std::mutex> lock(endpointMutex);
     g_endpoints.clear();
     for (auto endpoint : endpoints)
     {
@@ -53,7 +62,6 @@ void set_endpoints(const std::vector<std::string>& endpoints)
         LOG_INFO("endpoint = %s",endpoint.c_str());
     }
     LOG_INFO("endpoint size = %ld", g_endpoints.size());
-    pthread_mutex_unlock(&endpoint_mutex);
 }
 
 static long current_time ()
@@ -63,7 +71,7 @@ static long current_time ()
     return (ts.tv_sec * 1000) + (ts.tv_nsec / 1000000);
 }
 
-static NSM_InternetState_t check_response_code(const std::vector<int> &responses)
+static NSM_InternetState_t checkResponseCode(const std::vector<int> &responses)
 {
     nsm_connectivity_httpcode_t http_response_code = HttpStatus_respose_error;
     NSM_InternetState_t InternetConnectionState = NO_INTERNET;
@@ -131,7 +139,7 @@ static size_t writeFunction(void* ptr, size_t size, size_t nmemb, std::string* d
     return size * nmemb;
 }
 
-static NSM_InternetState_t check_internet_connection_state(const std::vector<std::string> &endpoints, char *c_portal, long timeout_ms)
+static NSM_InternetState_t checkCurlResponse(const std::vector<std::string> &endpoints, char *c_portal, long timeout_ms)
 {
     LOG_ENTRY_EXIT;
 
@@ -152,7 +160,8 @@ static NSM_InternetState_t check_internet_connection_state(const std::vector<std
     CURLMcode mc;
     std::vector<CURL*> curl_easy_handles;
     std::vector<int> http_responses;
-
+    struct curl_slist *chunk = NULL;
+    chunk = curl_slist_append(chunk, "Cache-Control: no-cache, no-store");
     for (const auto& endpoint : endpoints)
     {
         CURL *curl_easy_handle = curl_easy_init();
@@ -163,6 +172,8 @@ static NSM_InternetState_t check_internet_connection_state(const std::vector<std
         }
         curl_easy_setopt(curl_easy_handle, CURLOPT_URL, endpoint.c_str());
         curl_easy_setopt(curl_easy_handle, CURLOPT_PRIVATE, endpoint.c_str());
+        /* set our custom set of headers */
+        curl_easy_setopt(curl_easy_handle, CURLOPT_HTTPHEADER, chunk);
         curl_easy_setopt(curl_easy_handle, CURLOPT_USERAGENT, "RDKCaptiveCheck/1.0");
         curl_easy_setopt(curl_easy_handle, CURLOPT_HTTPGET, 1L);
         curl_easy_setopt(curl_easy_handle, CURLOPT_WRITEFUNCTION, writeFunction);
@@ -254,85 +265,124 @@ static NSM_InternetState_t check_internet_connection_state(const std::vector<std
         curl_easy_cleanup(curl_easy_handle);
     }
     curl_multi_cleanup(curl_multi_handle);
-
-    return check_response_code(http_responses);
+    /* free the custom headers */
+    curl_slist_free_all(chunk);
+    return checkResponseCode(http_responses);
 }
 
-void *connectivityMonitorThrd(void* arg)
+void sendInternetStateChangeEvent()
 {
     LOG_ENTRY_EXIT;
-    int timeout = *(static_cast<int*>(arg));
-
-    LOG_DBG("connectivity monitor init with %d sec timeout", timeout);
-    while(1)
+    NSM_InternetState_t currentInternetState = getInternetConnectivityState(NULL);
+    LOG_DBG("Prev Internet State %d to CurrentInternetState %d", gPrevInternetState.load(), currentInternetState);
+    if(currentInternetState != gPrevInternetState)
     {
-        NSM_InternetState_t NewInternetState = get_internet_connectivity_state(NULL);
-        if( (NewInternetState != PrevInternetMonitorState) )
+        LOG_INFO("Internet connection changed form %d to %d ", gPrevInternetState.load(), currentInternetState);
+        gPrevInternetState = currentInternetState;
+        if (IARM_RESULT_SUCCESS != IARM_Bus_BroadcastEvent(IARM_BUS_NM_SRV_MGR_NAME, (IARM_EventId_t)IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED, (void *)&currentInternetState, sizeof(currentInternetState)))
         {
-            LOG_INFO("Internet connection changed form %d to %d ", PrevInternetMonitorState, NewInternetState);
-            PrevInternetMonitorState = NewInternetState;
-            if (IARM_RESULT_SUCCESS == IARM_Bus_BroadcastEvent(IARM_BUS_NM_SRV_MGR_NAME, (IARM_EventId_t) IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED, (void *)&NewInternetState, sizeof(NewInternetState)))
-            {
-                LOG_INFO("Successfully send IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED event");
-            }
-        }
-        sleep(timeout);
-        LOG_INFO ("connectivity monitor %d sec timeout !", timeout);
-    }
-}
-
-void enable_connectivity_monitor(int interval)
-{
-    LOG_ENTRY_EXIT;
-
-    int ret = -1;
-    static int monitorInterval;
-
-    if(0 != connct_thrd) // running
-    {
-        disable_connectivity_monitor();
-    }
-
-    monitorInterval = interval;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-
-    if (0 != (ret = pthread_create(&connct_thrd, &attr, &connectivityMonitorThrd, &monitorInterval)))
-    {
-        LOG_ERR("connectivity monitor Thread failed <error = %d> ", ret);
-    }
-    else
-    {
-        LOG_INFO("connectivity monitor started with interval %d ", monitorInterval);
-    }
-}
-
-void disable_connectivity_monitor()
-{
-    LOG_ENTRY_EXIT;
-    if (connct_thrd)
-    {
-        if (pthread_cancel(connct_thrd) == -1)
-        {
-            LOG_ERR("connectivity monitor thread cancel failed!");
+            LOG_ERR("IARM_Bus_BroadcastEvent Error !");
         }
         else
         {
-            connct_thrd = 0;
-            LOG_INFO("connectivity monitoring thread canceled");
+            LOG_INFO("IARM_BUS_NETWORK_MANAGER_EVENT_INTERNET_CONNECTION_CHANGED event!, state = %d", currentInternetState);
         }
-    }
-    else
-    {
-        LOG_WARN("connectivity monitoring thread not activated yet");
     }
 }
 
-bool test_internet_connectivity (long timeout_ms)
+void testInternetConnectivityThrd() {
+    LOG_ENTRY_EXIT;
+    gIsSignalThrdRunning = true;
+    for (int count = 0 ; count <= gSignalCount ; count++)
+    {
+        std::this_thread::sleep_for (std::chrono::seconds(3)); // reapeat in 3 sec
+        LOG_DBG("checking internet state - %d", gSignalCount.load());
+        sendInternetStateChangeEvent();
+    }
+    gIsSignalThrdRunning = false;
+}
+
+void signalConnectivityTestThrd()
 {
     LOG_ENTRY_EXIT;
-    NSM_InternetState_t InternetState = check_internet_connection_state (get_endpoints(), NULL, timeout_ms);
+    static long lastCheckTime = 0;
+    long currentTime = current_time();
+    if ((current_time() - lastCheckTime) > 2000 ) // capture the signal 2s delay
+    {
+        if(gIsSignalThrdRunning)
+        {
+            gSignalCount++;
+            LOG_DBG("siganal count changes - %d", gSignalCount.load());
+        }
+        else
+        {
+            if(signalThrd.joinable())
+                signalThrd.join(); // wait for prev thrd to exit
+            gSignalCount = 1;
+            signalThrd = std::thread (testInternetConnectivityThrd); // starting new internet thread as detachable
+        }
+        lastCheckTime = current_time();
+    }
+}
+
+void connectivityMonitorThrd()
+{
+    LOG_ENTRY_EXIT;
+    gIsMonitorThrdRunning = true;
+    while (gIsMonitorThrdRunning)
+    {
+        sendInternetStateChangeEvent();
+        std::unique_lock<std::mutex> lck(mtx_monitor);
+        if (cv_monitor.wait_for(lck,std::chrono::seconds(gMonitorInterval)) == std::cv_status::no_timeout)
+        {
+            LOG_DBG("monitor thrd got signal");
+        }
+        else
+        {
+            LOG_INFO("connectivity monitor %d sec timeout !", gMonitorInterval.load());
+        }
+    }
+    LOG_INFO("stoping connectivity monitor thread");
+}
+
+void startMonitorConnectivity(int interval)
+{
+    LOG_ENTRY_EXIT;
+    gMonitorInterval = interval;
+    if (gIsMonitorThrdRunning)
+    {
+        mtx_monitor.unlock();
+        cv_monitor.notify_one(); //Notify to immediately change to new interval value
+    }
+    else
+    {
+        monitorThrd = std::thread (connectivityMonitorThrd);
+    }
+    LOG_DBG("connectivity monitor starts with %d sec", gMonitorInterval.load());
+}
+
+void stopMonitorConnectivity()
+{
+    LOG_ENTRY_EXIT;
+    if (gIsMonitorThrdRunning)
+    {
+        gIsMonitorThrdRunning = false;
+        mtx_monitor.unlock();
+        cv_monitor.notify_one(); //notify to exit
+
+        if(monitorThrd.joinable())
+            monitorThrd.join(); // wait until thread exit
+    }
+    else
+    {
+        LOG_INFO("connectivity monitor not yet started");
+    }
+}
+
+bool testInternetConnectivity (long timeout_ms)
+{
+    LOG_ENTRY_EXIT;
+    NSM_InternetState_t InternetState = checkCurlResponse (get_endpoints(), NULL, timeout_ms);
     LOG_DBG("test_connectivity = %d ", InternetState);
     return (InternetState == FULLY_CONNECTED ? true: false);
 }
@@ -340,23 +390,25 @@ bool test_internet_connectivity (long timeout_ms)
 bool test_connectivity (long timeout_ms)
 {
     LOG_ENTRY_EXIT;
-    NSM_InternetState_t InternetState = check_internet_connection_state (get_endpoints(), NULL, timeout_ms);
+    NSM_InternetState_t InternetState = checkCurlResponse (get_endpoints(), NULL, timeout_ms);
     LOG_DBG("test_connectivity = %d ", InternetState);
     return (InternetState != NO_INTERNET ? true: false);
 }
 
-NSM_InternetState_t get_internet_connectivity_state(char *captive_portal)
+NSM_InternetState_t getInternetConnectivityState(char *captive_portal)
 {
     LOG_ENTRY_EXIT;
     long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
-    return check_internet_connection_state (get_endpoints(), captive_portal, timeout_ms);
+    return checkCurlResponse (get_endpoints(), captive_portal, timeout_ms);
 }
 
-void start_connectivity_check()
+void initializeInternetConnectivityTest()
 {
     LOG_ENTRY_EXIT;
 
     std::vector<std::string> endpoints;
+    int ret = -1;
+
     for (int eCount = 0 ; eCount < CONNECTIVITY_ENDPOINT_MAX ; eCount++) // maximum 5 enpoints
     {
         if(strlen(confProp.connectivityConfig.endpoints[eCount]) > 3) //minimum url length 3
@@ -371,12 +423,12 @@ void start_connectivity_check()
     }
     else
     {
-        set_endpoints(endpoints);
+        setEndpoints(endpoints);
     }
 
     if (confProp.connectivityConfig.enableMonitoring)
     {
         LOG_DBG("starting internet connectivity monitoring ! %d sec ", confProp.connectivityConfig.monitorInterval_sec);
-        enable_connectivity_monitor(confProp.connectivityConfig.monitorInterval_sec);
+        startMonitorConnectivity(confProp.connectivityConfig.monitorInterval_sec);
     }
 }

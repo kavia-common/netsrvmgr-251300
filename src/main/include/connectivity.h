@@ -27,12 +27,13 @@ typedef enum _nsm_connectivity_httpcode_t {
     HttpStatus_511_Authentication_Required   = 511      // captive portal RFC 6585
 }nsm_connectivity_httpcode_t;
 
-bool test_internet_connectivity(long timeout_ms);
-NSM_InternetState_t get_internet_connectivity_state(char *captive_portal);
-void set_endpoints(const std::vector<std::string>& endpoints);
-void enable_connectivity_monitor(int interval);
-void disable_connectivity_monitor();
-void start_connectivity_check();
+bool testInternetConnectivity(long timeout_ms);
+NSM_InternetState_t getInternetConnectivityState(char *captive_portal);
+void setEndpoints(const std::vector<std::string>& endpoints);
+void startMonitorConnectivity(int interval);
+void stopMonitorConnectivity();
+void signalConnectivityTestThrd();
+void initializeInternetConnectivityTest();
 
 bool test_connectivity(long timeout_ms); // test_connectivity binary
 #endif /* CONNECTIVITY_H_ */

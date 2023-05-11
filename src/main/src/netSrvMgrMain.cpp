@@ -122,7 +122,7 @@ static IARM_Result_t getSTBip_family(void *arg);
 static IARM_Result_t isConnectedToInternet(void *arg);
 static IARM_Result_t setConnectivityTestEndpoints(void *arg);
 static IARM_Result_t getInternetConnectionState(void *arg);
-static IARM_Result_t monitorConnectivity(void *arg);
+static IARM_Result_t startConnectivityMonitoring(void *arg);
 static IARM_Result_t stopConnectivityMonitoring(void *arg);
 static IARM_Result_t isAvailable(void *arg);
 #ifdef ENABLE_STUN_CLIENT
@@ -486,6 +486,9 @@ static void addressCallback(std::string args)
 
     if ((tokens[2].find(':') != std::string::npos) && (tokens[0] == "delete")) // virtual interface deleted
         detectDefaultInterfaceChange(); // needed as netlink events are not sent for ipv4 route deletes that occur implicitly when a virtual interface goes down
+
+    if ((tokens[0] == "delete"))
+        signalConnectivityTestThrd();
 }
 
 const int DEFAULT_PRIORITY = 1024;
@@ -495,6 +498,7 @@ static void defaultRouteCallback(std::string args)
 {
     // Message Format: family interface destinationip gatewayip preferred_src metric add/delete
     LOG_INFO(" Arguments received = %s", args.c_str());
+    signalConnectivityTestThrd();
     std::vector<std::string> tokens;
     if (split(args, ' ', tokens, 7) == false)
         return;
@@ -633,7 +637,7 @@ int main(int argc, char *argv[])
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_isConnectedToInternet, isConnectedToInternet);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_setConnectivityTestEndpoints, setConnectivityTestEndpoints);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_getInternetConnectionState, getInternetConnectionState);
-    IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_monitorConnectivity, monitorConnectivity);
+    IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_startConnectivityMonitoring, startConnectivityMonitoring);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_stopConnectivityMonitoring, stopConnectivityMonitoring);
     IARM_Bus_RegisterCall(IARM_BUS_NETSRVMGR_API_isAvailable, isAvailable);
 #ifdef ENABLE_STUN_CLIENT
@@ -682,6 +686,9 @@ static void launch_pni_controller ()
 void netSrvMgr_start()
 {
     LOG_ENTRY_EXIT;
+#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
+    initializeInternetConnectivityTest();
+#endif
 
 #ifdef ENABLE_NLMONITOR
     NetLinkIfc* netifc = NetLinkIfc::get_instance();
@@ -707,9 +714,6 @@ void netSrvMgr_start()
 
 #ifdef USE_RDK_MOCA_HAL
     MocaNetworkMgr::getInstance()->Start();
-#endif
-#if !defined(ENABLE_XCAM_SUPPORT) && !defined(XHB1) && !defined(XHC3)
-    start_connectivity_check();
 #endif
 }
 
@@ -1275,7 +1279,7 @@ IARM_Result_t isConnectedToInternet(void *arg)
     LOG_ENTRY_EXIT;
     long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
     LOG_INFO("test_connectivity: : BEGIN timeout = %ldms", timeout_ms);
-    bool connectivity = test_internet_connectivity(timeout_ms);
+    bool connectivity = testInternetConnectivity(timeout_ms);
     LOG_INFO("test_connectivity: : %s", connectivity ? "PASS" : "FAIL");
     *((bool*) arg) = connectivity;
     return IARM_RESULT_SUCCESS;
@@ -1300,11 +1304,11 @@ IARM_Result_t setConnectivityTestEndpoints(void *arg)
             return IARM_RESULT_IPCCORE_FAIL;
         }
     }
-    set_endpoints(endpoints);
+    setEndpoints(endpoints);
     return IARM_RESULT_SUCCESS;
 }
 
-IARM_Result_t monitorConnectivity(void *arg)
+IARM_Result_t startConnectivityMonitoring(void *arg)
 {
     LOG_ENTRY_EXIT;
     IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *param = (IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *)arg;
@@ -1312,7 +1316,7 @@ IARM_Result_t monitorConnectivity(void *arg)
     {
         if(param->monitorInterval > DEFAULT_MONITOR_THREAD_INTERVAL)
         {
-            enable_connectivity_monitor(param->monitorInterval);
+            startMonitorConnectivity(param->monitorInterval);
             LOG_INFO("monitorConnectivity started");
             return IARM_RESULT_SUCCESS;
         }
@@ -1326,7 +1330,7 @@ IARM_Result_t stopConnectivityMonitoring(void *arg)
     IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *param = (IARM_BUS_NetSrvMgr_Iface_InternetConnectivityStatus_t *)arg;
     if(!param->monitorConnectivity)
     {
-       disable_connectivity_monitor();
+       stopMonitorConnectivity();
        LOG_INFO("connctivity monitoring stopped");
        return IARM_RESULT_SUCCESS;
     }
@@ -1341,7 +1345,7 @@ IARM_Result_t getInternetConnectionState(void *arg)
     NSM_InternetState_t internetState = NO_INTERNET;
     char captive_portal[CAPTIVEPORTAL_MAX_LEN] = {0};
 
-    internetState =  get_internet_connectivity_state(captive_portal);
+    internetState =  getInternetConnectivityState(captive_portal);
     param->connectivityState = internetState;
     if (CAPTIVE_PORTAL == internetState) {
         STRCPY_S(param->captivePortalURI, sizeof(param->captivePortalURI), captive_portal);
@@ -1975,7 +1979,7 @@ bool getPublicIP (IARM_BUS_NetSrvMgr_Iface_StunRequest_t* param)
 
     long timeout_ms = 2000; // using timeout = 2s ( < default IARM call timeout of 5s)
     LOG_DBG("BEGIN timeout = %ldms", timeout_ms);
-    bool connectivity = test_internet_connectivity(timeout_ms);
+    bool connectivity = testInternetConnectivity(timeout_ms);
     if (!connectivity)
     {
         LOG_ERR("testConnectivity failed: internet not available");

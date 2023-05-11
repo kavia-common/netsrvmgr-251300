@@ -36,7 +36,7 @@ struct { option number; const char* name; } options[] =
 {
         { Test_isConnectedToInternet, "isConnectedToInternet" },
         { Test_getInternetConnectionState, "getInternetConnectionState" },
-        { Test_monitorConnectivity, "monitorConnectivity" },
+        { Test_monitorConnectivity, "startConnectivityMonitoring" },
         { Test_stopConnectivityMonitoring, "stopConnectivityMonitoring" },
         { Test_nm_registerForEvents, "Test_nm_registerForEvents" },
         { Test_nm_unregisterForEvents, "Test_nm_unregisterForEvents" },
@@ -87,11 +87,11 @@ static void _monitorConnectivity()
         std::cin >> answer;
         param.monitorInterval = answer;
         std::cout << "monitorInterval set to "<<answer<< "sec\n";
-        retVal = IARM_Bus_Call(IARM_BUS_NM_SRV_MGR_NAME, IARM_BUS_NETSRVMGR_API_monitorConnectivity, (void *)&param, sizeof(param));
+        retVal = IARM_Bus_Call(IARM_BUS_NM_SRV_MGR_NAME, IARM_BUS_NETSRVMGR_API_startConnectivityMonitoring, (void *)&param, sizeof(param));
     }
 
     if(retVal == IARM_RESULT_SUCCESS)    {
-        printf("[%s] to \'%d\'.  \n", IARM_BUS_NETSRVMGR_API_monitorConnectivity, param.monitorConnectivity);
+        printf("[%s] to \'%d\'.  \n", IARM_BUS_NETSRVMGR_API_startConnectivityMonitoring, param.monitorConnectivity);
     }
     printf("[%s] Exiting..\r\n", __FUNCTION__);
 #endif
