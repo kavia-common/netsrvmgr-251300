@@ -3859,6 +3859,9 @@ int laf_set_lfat(laf_lfat_t* const lfat)
 {
   LOG_ENTRY_EXIT;
   char* tokenfilename = getlfatfilename();
+  char buffer[BUFF_MAX];
+  FILE *fp = NULL;
+
   if(NULL != lfat->token){
      LOG_INFO("Updating lfat token after token expiry/recovery");
       int result = getSetFileContent(tokenfilename, "set", lfat->token);
@@ -3872,6 +3875,42 @@ int laf_set_lfat(laf_lfat_t* const lfat)
        LOG_ERR( "LFAT Token is Null");
        return -1;
   }
+
+  LOG_INFO("Updating lfat conf file %s after token expiry/recovery", LFAT_CONF_FILE);
+  memset(buffer, '\0', BUFF_MAX);
+
+  if (0 == access(LFAT_CONF_FILE, F_OK)) {
+    fp = fopen(LFAT_CONF_FILE, "w+");
+
+    if (fp) {
+      if( lfat->version != NULL){
+       sprintf(buffer, "%s=%s\n", LFAT_VERSION, lfat->version);
+       fputs((const char *) buffer, fp);
+      }
+      else{
+        LOG_INFO("Empty lfat version...");
+      }
+
+      memset(buffer, '\0', BUFF_MAX);
+
+      if( lfat->ttl != 0){
+       sprintf(buffer, "%s=%ld\n", LFAT_TTL, lfat->ttl);
+       fputs((const char *) buffer, fp);
+      }
+      else{
+        LOG_INFO("Empty lfat ttl...");
+      }
+
+    fclose(fp);
+    }
+    else {
+        LOG_INFO("lfat conf file %s open failed, hence not updating the ttl and version of lfat", LFAT_CONF_FILE);
+    }
+  }
+  else {
+        LOG_INFO("lfat conf file %s not available, hence not updating the ttl and version of lfat", LFAT_CONF_FILE);
+  }
+
   return 0;
 }
 #endif // ENABLE_XCAM_SUPPORT or XHB1 or XHC3
