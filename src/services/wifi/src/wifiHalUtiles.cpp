@@ -258,13 +258,13 @@ void onConnectWifi(rtMessageHeader const* hdr, uint8_t const* buff, uint32_t n, 
     int jBuffLen = 0;
 
     rtMessage_ToString(req, &buff, &buff_length);
-    rtLog_Info("Req : %.*s", buff_length, buff);
+    rtLog_Debug("Req : %.*s", buff_length, buff);
     free(buff);
 
     rtMessage_GetString(req, "ap_SSID", &ap_SSID);
     rtMessage_GetInt32(req, "securityMode", &securityMode);
     rtMessage_GetString(req, "ap_security_PreSharedKey", &ap_security_PreSharedKey);
-    LOG_INFO("Received ap_SSID : %s securityMode : %d ap_security_PreSharedKey : %s", ap_SSID, securityMode, ap_security_PreSharedKey);
+    LOG_DBG("Received ap_SSID : %s securityMode : %d ap_security_PreSharedKey : %s", ap_SSID, securityMode, ap_security_PreSharedKey);
 
 #ifdef USE_RDK_WIFI_HAL
 /*    int status = scan_Neighboring_WifiAP(jbuff);
