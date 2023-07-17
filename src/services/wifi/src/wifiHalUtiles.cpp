@@ -1321,8 +1321,8 @@ void wifi_status_action (wifiStatusCode_t connCode, char *ap_SSID, unsigned shor
                 else
 #endif
                 {
-                    LOG_INFO( "TELEMETRY_WIFI_CONNECTION_STATUS:triggerDhcpReleaseAndRenew");
-                    netSrvMgrUtiles::triggerDhcpReleaseAndRenew(getenv("WIFI_INTERFACE"));
+                    LOG_INFO( "TELEMETRY_WIFI_CONNECTION_STATUS:triggerDhcpRenew");
+                    netSrvMgrUtiles::triggerDhcpRenew(getenv("WIFI_INTERFACE"));
                 }
             }
 #endif
